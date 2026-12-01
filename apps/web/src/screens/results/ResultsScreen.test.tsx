@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { test, expect, vi, afterEach } from "vitest";
 import { axe } from "vitest-axe";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { ResultsScreen } from "./ResultsScreen";
 import {
@@ -810,76 +810,78 @@ test("triggers Markdown download with correct filename and cleans up object URL 
   URL.createObjectURL = createObjectURLMock;
   URL.revokeObjectURL = revokeObjectURLMock;
 
-  vi.mocked(getSession).mockResolvedValue({
-    success: true,
-    data: {
-      id: "s1",
-      userId: "u1",
-      role: "software-engineer",
-      status: "ENDED",
-      startedAt: "2026-11-17T10:00:00.000Z",
-      endedAt: "2026-11-17T10:15:00.000Z",
-      company: "Google",
-      focus: "Frontend",
-      keep: false,
-    },
-  });
-
-  vi.mocked(getFeedback).mockResolvedValue({
-    sessionId: "s1",
-    status: "ready",
-    summary: "Excellent responses.",
-    scores: [
-      {
-        category: "Communication",
-        score: 5,
-        comment: "Very articulate.",
-        strengths: ["Clear phrasing"],
-        improvements: ["Pacing"],
-        quote: "I prefer component modularity.",
+  try {
+    vi.mocked(getSession).mockResolvedValue({
+      success: true,
+      data: {
+        id: "s1",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-17T10:00:00.000Z",
+        endedAt: "2026-11-17T10:15:00.000Z",
+        company: "Google",
+        focus: "Frontend",
+        keep: false,
       },
-    ],
-  });
+    });
 
-  vi.mocked(getTurns).mockResolvedValue({
-    success: true,
-    data: [
-      {
-        id: "t1",
-        sessionId: "s1",
-        speaker: "AI",
-        text: "Can you explain React hooks?",
-        timestampSec: 10,
-        turnIndex: 1,
-        createdAt: "2026-11-17T10:00:10Z",
-      },
-      {
-        id: "t2",
-        sessionId: "s1",
-        speaker: "CANDIDATE",
-        text: "Hooks let you use state and other React features without writing a class.",
-        timestampSec: 30,
-        turnIndex: 2,
-        createdAt: "2026-11-17T10:00:30Z",
-      },
-    ],
-  });
+    vi.mocked(getFeedback).mockResolvedValue({
+      sessionId: "s1",
+      status: "ready",
+      summary: "Excellent responses.",
+      scores: [
+        {
+          category: "Communication",
+          score: 5,
+          comment: "Very articulate.",
+          strengths: ["Clear phrasing"],
+          improvements: ["Pacing"],
+          quote: "I prefer component modularity.",
+        },
+      ],
+    });
 
-  renderResults();
+    vi.mocked(getTurns).mockResolvedValue({
+      success: true,
+      data: [
+        {
+          id: "t1",
+          sessionId: "s1",
+          speaker: "AI",
+          text: "Can you explain React hooks?",
+          timestampSec: 10,
+          turnIndex: 1,
+          createdAt: "2026-11-17T10:00:10Z",
+        },
+        {
+          id: "t2",
+          sessionId: "s1",
+          speaker: "CANDIDATE",
+          text: "Hooks let you use state and other React features without writing a class.",
+          timestampSec: 30,
+          turnIndex: 2,
+          createdAt: "2026-11-17T10:00:30Z",
+        },
+      ],
+    });
 
-  const downloadBtn = await screen.findByRole("button", { name: "Download Markdown" });
-  expect(downloadBtn).toBeEnabled();
+    renderResults();
 
-  fireEvent.click(downloadBtn);
+    const downloadBtn = await screen.findByRole("button", { name: "Download Markdown" });
+    await waitFor(() => expect(downloadBtn).toBeEnabled());
 
-  expect(createObjectURLMock).toHaveBeenCalledTimes(1);
-  const createdBlob = createObjectURLMock.mock.calls[0]?.[0] as Blob;
-  expect(createdBlob).toBeInstanceOf(Blob);
+    fireEvent.click(downloadBtn);
 
-  expect(revokeObjectURLMock).toHaveBeenCalledWith("blob:http://localhost/mock-download-url");
+    expect(createObjectURLMock).toHaveBeenCalledTimes(1);
+    const createdBlob = createObjectURLMock.mock.calls[0]?.[0] as Blob;
+    expect(createdBlob).toBeInstanceOf(Blob);
 
-  URL.createObjectURL = originalCreateObjectURL;
-  URL.revokeObjectURL = originalRevokeObjectURL;
+    expect(revokeObjectURLMock).toHaveBeenCalledWith("blob:http://localhost/mock-download-url");
+  } finally {
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  }
 });
 
 test("allows downloading Markdown report even when feedback is pending or failed (RH-8)", async () => {
@@ -890,41 +892,43 @@ test("allows downloading Markdown report even when feedback is pending or failed
   URL.createObjectURL = createObjectURLMock;
   URL.revokeObjectURL = revokeObjectURLMock;
 
-  vi.mocked(getSession).mockResolvedValue({
-    success: true,
-    data: {
-      id: "s1",
-      userId: "u1",
-      role: "data-analyst",
-      status: "ENDED",
-      startedAt: "2026-11-17T10:00:00.000Z",
-      endedAt: "2026-11-17T10:10:00.000Z",
-      keep: false,
-    },
-  });
+  try {
+    vi.mocked(getSession).mockResolvedValue({
+      success: true,
+      data: {
+        id: "s1",
+        userId: "u1",
+        role: "data-analyst",
+        status: "ENDED",
+        startedAt: "2026-11-17T10:00:00.000Z",
+        endedAt: "2026-11-17T10:10:00.000Z",
+        keep: false,
+      },
+    });
 
-  vi.mocked(getFeedback).mockResolvedValue({
-    sessionId: "s1",
-    status: "failed",
-  });
+    vi.mocked(getFeedback).mockResolvedValue({
+      sessionId: "s1",
+      status: "failed",
+    });
 
-  vi.mocked(getTurns).mockResolvedValue({
-    success: true,
-    data: [],
-  });
+    vi.mocked(getTurns).mockResolvedValue({
+      success: true,
+      data: [],
+    });
 
-  renderResults();
+    renderResults();
 
-  const downloadBtn = await screen.findByRole("button", { name: "Download Markdown" });
-  expect(downloadBtn).toBeEnabled();
+    const downloadBtn = await screen.findByRole("button", { name: "Download Markdown" });
+    await waitFor(() => expect(downloadBtn).toBeEnabled());
 
-  fireEvent.click(downloadBtn);
+    fireEvent.click(downloadBtn);
 
-  expect(createObjectURLMock).toHaveBeenCalledTimes(1);
-  expect(revokeObjectURLMock).toHaveBeenCalledWith("blob:http://localhost/mock-download-url");
-
-  URL.createObjectURL = originalCreateObjectURL;
-  URL.revokeObjectURL = originalRevokeObjectURL;
+    expect(createObjectURLMock).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURLMock).toHaveBeenCalledWith("blob:http://localhost/mock-download-url");
+  } finally {
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  }
 });
 
 test("disables Download Markdown button while session data is still loading (RH-8)", async () => {
@@ -972,38 +976,41 @@ test("displays an error alert if downloading markdown fails (RH-8)", async () =>
     throw new Error("Disk full");
   });
 
-  vi.mocked(getSession).mockResolvedValue({
-    success: true,
-    data: {
-      id: "s1",
-      userId: "u1",
-      role: "software-engineer",
-      status: "ENDED",
-      startedAt: "2026-11-17T10:00:00.000Z",
-      endedAt: "2026-11-17T10:10:00.000Z",
-      keep: false,
-    },
-  });
+  try {
+    vi.mocked(getSession).mockResolvedValue({
+      success: true,
+      data: {
+        id: "s1",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-17T10:00:00.000Z",
+        endedAt: "2026-11-17T10:10:00.000Z",
+        keep: false,
+      },
+    });
 
-  vi.mocked(getFeedback).mockResolvedValue({
-    sessionId: "s1",
-    status: "ready",
-    summary: "Good job.",
-    scores: [],
-  });
+    vi.mocked(getFeedback).mockResolvedValue({
+      sessionId: "s1",
+      status: "ready",
+      summary: "Good job.",
+      scores: [],
+    });
 
-  vi.mocked(getTurns).mockResolvedValue({ success: true, data: [] });
+    vi.mocked(getTurns).mockResolvedValue({ success: true, data: [] });
 
-  renderResults();
+    renderResults();
 
-  const downloadBtn = await screen.findByRole("button", { name: "Download Markdown" });
-  fireEvent.click(downloadBtn);
+    const downloadBtn = await screen.findByRole("button", { name: "Download Markdown" });
+    await waitFor(() => expect(downloadBtn).toBeEnabled());
+    fireEvent.click(downloadBtn);
 
-  expect(
-    await screen.findByText("Unable to download interview report. Please try again.")
-  ).toBeInTheDocument();
-
-  URL.createObjectURL = originalCreateObjectURL;
+    expect(
+      await screen.findByText("Unable to download interview report. Please try again.")
+    ).toBeInTheDocument();
+  } finally {
+    URL.createObjectURL = originalCreateObjectURL;
+  }
 });
 
 test("has no accessibility violations in ready feedback state", async () => {
