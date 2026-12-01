@@ -14,7 +14,8 @@
     "postinstall": "prisma generate",
     "worker": "bun src/worker.ts",
     "bench": "bun scripts/bench.ts",
-    "latency": "bun scripts/latency.ts"
+    "latency": "bun scripts/latency.ts",
+    "quality:export": "bun scripts/export-review.ts"
   },
   "keywords": [],
   "author": "",
