@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { Feedback, PerAnswerFeedback } from '@interview/contracts';
+import {
+  CreateSessionInput,
+  Feedback,
+  INSIGHT_TOPICS,
+  PerAnswerFeedback,
+  ROLES,
+  TOPIC_PRACTICE_TARGETS,
+  getTopicPracticeTarget,
+} from '@interview/contracts';
 
 describe('Contracts — PN-9 PerAnswerFeedback (#174)', () => {
   it('parses valid perAnswer data with question, summary, strengths, and improvements', () => {
@@ -108,5 +116,33 @@ describe('Contracts — PN-9 PerAnswerFeedback (#174)', () => {
     expect(parsed.perAnswer).toBeUndefined();
     expect(parsed.summary).toBe(legacyFeedback.summary);
     expect(parsed.scores).toHaveLength(1);
+  });
+});
+
+describe('Contracts — V-9 Topic to Focus Mapping (#187)', () => {
+  it('maps every insight topic to a valid role and focus accepted by CreateSessionInput', () => {
+    expect(Object.keys(TOPIC_PRACTICE_TARGETS).sort()).toEqual([...INSIGHT_TOPICS].sort());
+
+    for (const topic of INSIGHT_TOPICS) {
+      const target = getTopicPracticeTarget(topic);
+      expect(target).toBeDefined();
+
+      const role = ROLES.find((r) => r.id === target!.roleId);
+      expect(role).toBeDefined();
+      expect(role!.focuses).toContain(target!.focus);
+
+      const validation = CreateSessionInput.safeParse({
+        roleId: target!.roleId,
+        focus: target!.focus,
+      });
+      expect(validation.success).toBe(true);
+    }
+  });
+
+  it('returns undefined for unknown or prototype-key topics', () => {
+    expect(getTopicPracticeTarget('')).toBeUndefined();
+    expect(getTopicPracticeTarget('Unknown Topic')).toBeUndefined();
+    expect(getTopicPracticeTarget('__proto__')).toBeUndefined();
+    expect(getTopicPracticeTarget('toString')).toBeUndefined();
   });
 });

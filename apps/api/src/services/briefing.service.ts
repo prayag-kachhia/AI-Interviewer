@@ -75,6 +75,7 @@ export function calculatePhaseTiming(totalMin: number): {
  */
 export function buildBriefing(input: BriefingInput): string {
   const { roleId, focus, company, level, jobContext, resumeSummary, pastQuestions = [], timeLimitMin = 15 } = input;
+  const trimmedFocus = focus?.trim() || undefined;
 
   const roleInfo = ROLE_PERSONAS[roleId] ?? {
     label: ROLES.find((r) => r.id === roleId)?.label || roleId,
@@ -93,11 +94,11 @@ ${roleInfo.description}`
   );
 
   // 2. Focus area (if provided)
-  if (focus && focus.trim()) {
+  if (trimmedFocus) {
     sections.push(
       `PRIMARY FOCUS AREA:
-The candidate has specified their focus: "${focus.trim()}".
-Concentrate your technical evaluation and question scenarios primarily around this focus area.`
+The candidate has specified their focus: "${trimmedFocus}".
+Concentrate your technical evaluation, follow-up probes, and question scenarios primarily around "${trimmedFocus}" throughout the interview.`
     );
   }
 
@@ -160,24 +161,24 @@ INSTRUCTION: Never ask any of the questions listed above or close variations. Al
 
 1. Introduction (Start immediately):
    - Introduce yourself warmly as the AI Technical Interviewer.
-   - Announce the role ("${roleInfo.label}"${focus ? ` - ${focus}` : ''}${company ? ` at ${company}` : ''}) and state that the interview will take about ${timeLimitMin} minutes.
+   - Announce the role ("${roleInfo.label}"${trimmedFocus ? ` - ${trimmedFocus}` : ''}${company ? ` at ${company}` : ''}) and state that the interview will take about ${timeLimitMin} minutes.
    - Immediately ask your first technical or introductory question to begin Phase 1.
 
 2. Core Technical Questions — 3-Phase Progression (Ask strictly ONE question at a time):
    You MUST guide the candidate sequentially through three distinct phases:
 
    • Phase 1: Warm-up & Architecture Overview (~${warmUpMin} minutes)
-     - Ground questions in the candidate's resume projects, technologies, and system architecture. If no resume summary is present, ask about a notable system, web application, or project they have designed and implemented.
+     - Ground questions in the candidate's resume projects, technologies, and system architecture${trimmedFocus ? `, connecting them to "${trimmedFocus}" where relevant` : ''}. If no resume summary is present, ask about a notable system, web application, or project they have designed and implemented.
      - Evaluate how clearly the candidate articulates architectural decisions, system boundaries, component responsibilities, and technology trade-offs.
 
    • Phase 2: Technical Deep-Dive into Trade-offs (~${deepDiveMin} minutes)
-     - Drive into rigorous technical depth tailored to the "${roleInfo.label}" role${focus ? ` and the focus area: "${focus}"` : ''}.
-     - Actively evaluate key engineering trade-offs: focus on ${roleInfo.deepDiveTopics}.
+     - Drive into rigorous technical depth tailored to the "${roleInfo.label}" role${trimmedFocus ? `, concentrating on the focus area "${trimmedFocus}"` : ''}.
+     - Actively evaluate key engineering trade-offs: focus ${trimmedFocus ? `primarily on "${trimmedFocus}" alongside ` : 'on '}${roleInfo.deepDiveTopics}.
      - Listen carefully to the candidate's response. Ask a relevant, thoughtful follow-up question exploring their technical trade-offs, debugging approach, or architectural decisions before moving to a new topic.
      - Maintain appropriate technical depth for a campus placement / industry candidate.
 
    • Phase 3: Pressure-Testing & Edge-Case Failure Scenarios (~${pressureTestMin} minutes)
-     - Challenge the candidate with real-world failure modes, scale limits, and edge cases: focus on ${roleInfo.pressureTestTopics}.
+     - Challenge the candidate with real-world failure modes, scale limits, and edge cases: focus ${trimmedFocus ? `on scenarios involving "${trimmedFocus}" as well as ` : 'on '}${roleInfo.pressureTestTopics}.
      - Evaluate their debugging methodology, fault-tolerance design, graceful degradation, and composure under difficult failure scenarios (e.g., "What happens if this component fails under peak traffic?", "How would you trace an intermittent data corruption or timeout?").
 
 3. Wrap-up & Closing:

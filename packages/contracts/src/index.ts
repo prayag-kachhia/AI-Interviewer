@@ -22,7 +22,13 @@ export const ROLES: RoleList = [
     id: "software-engineer",
     label: "Software Engineer",
     description: "Full-stack architecture, system design, debugging, and engineering collaboration.",
-    focuses: ["System design", "Data structures and algorithms", "Debugging", "Frontend"],
+    focuses: [
+      "System design",
+      "Data structures and algorithms",
+      "Debugging",
+      "Frontend",
+      "Object-oriented programming",
+    ],
   },
   {
     id: "data-analyst",
@@ -34,7 +40,14 @@ export const ROLES: RoleList = [
     id: "backend-developer",
     label: "Backend Developer",
     description: "API design, database modeling, query optimization, and service reliability.",
-    focuses: ["API design", "Databases", "Caching", "Reliability"],
+    focuses: [
+      "API design",
+      "Databases",
+      "Caching",
+      "Reliability",
+      "Operating systems",
+      "Computer networks",
+    ],
   },
 ];
 
@@ -216,6 +229,36 @@ export const INSIGHT_TOPICS = [
 
 export const InsightTopic = z.enum(INSIGHT_TOPICS);
 export type InsightTopic = z.infer<typeof InsightTopic>;
+
+export interface TopicPracticeTarget {
+  roleId: string;
+  focus: string;
+}
+
+/**
+ * Maps each improvement-guide topic (`INSIGHT_TOPICS`) to the role and P-7 focus
+ * that best targets it in a practice interview (V-9).
+ */
+export const TOPIC_PRACTICE_TARGETS: Record<InsightTopic, TopicPracticeTarget> = {
+  DBMS: { roleId: "backend-developer", focus: "Databases" },
+  OOP: { roleId: "software-engineer", focus: "Object-oriented programming" },
+  OS: { roleId: "backend-developer", focus: "Operating systems" },
+  CN: { roleId: "backend-developer", focus: "Computer networks" },
+  DSA: { roleId: "software-engineer", focus: "Data structures and algorithms" },
+  SQL: { roleId: "data-analyst", focus: "SQL" },
+  "System Design": { roleId: "software-engineer", focus: "System design" },
+};
+
+/**
+ * Returns the `{ roleId, focus }` target for a weak topic on the improvement guide,
+ * or `undefined` if the topic is unknown.
+ */
+export function getTopicPracticeTarget(topic: string): TopicPracticeTarget | undefined {
+  if (Object.prototype.hasOwnProperty.call(TOPIC_PRACTICE_TARGETS, topic)) {
+    return TOPIC_PRACTICE_TARGETS[topic as InsightTopic];
+  }
+  return undefined;
+}
 
 export const TopicScore = z.object({
   topic: InsightTopic,
