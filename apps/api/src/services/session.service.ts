@@ -25,12 +25,6 @@ export class TurnTextTooLongError extends AppError {
   }
 }
 
-export class InvalidTimestampError extends AppError {
-  constructor(message: string = 'Turn timestamp is ahead of the session\'s elapsed time') {
-    super(400, message);
-  }
-}
-
 export class SessionEndedError extends AppError {
   constructor(message: string = 'This session has already ended') {
     super(409, message);
