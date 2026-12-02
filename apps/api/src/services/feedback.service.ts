@@ -13,6 +13,32 @@ import { isTransientError, MAX_ATTEMPTS, enqueueJob } from './job-queue.service'
 
 export type FeedbackStatus = 'pending' | 'ready' | 'failed';
 
+export type EvaluatorDifficulty = 'basic' | 'intermediate' | 'advanced';
+
+const SESSION_LEVEL_TO_DIFFICULTY: Record<string, EvaluatorDifficulty> = {
+  entry: 'basic',
+  mid: 'intermediate',
+  senior: 'advanced',
+};
+
+/**
+ * Maps a stored session experience level (`entry` | `mid` | `senior`) to the
+ * evaluator's difficulty setting (`basic` | `intermediate` | `advanced`).
+ * Missing or unexpected values return `undefined` to preserve default grading.
+ */
+export function mapSessionLevelToDifficulty(
+  level?: string | null
+): EvaluatorDifficulty | undefined {
+  if (typeof level !== 'string') {
+    return undefined;
+  }
+  const normalized = level.trim().toLowerCase();
+  if (!Object.hasOwn(SESSION_LEVEL_TO_DIFFICULTY, normalized)) {
+    return undefined;
+  }
+  return SESSION_LEVEL_TO_DIFFICULTY[normalized];
+}
+
 export class FeedbackRetryConflictError extends AppError {
   constructor(message: string = 'Only failed feedback evaluations can be retried') {
     super(409, message);
@@ -326,10 +352,12 @@ export async function handleSessionEnded(job: Job, options: EvaluatorOptions = {
     return;
   }
   try {
+    const difficulty = mapSessionLevelToDifficulty(session.level);
     const evaluation = await evaluateTranscript(
       {
         roleId: session.role,
         turns: session.turns,
+        difficulty,
         jobContext: session.jobContext ?? undefined,
       },
       options

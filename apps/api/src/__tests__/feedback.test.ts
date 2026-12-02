@@ -211,6 +211,58 @@ describe('FB3 — session.ended job handler', () => {
     });
   });
 
+  it.each([
+    { level: 'entry', expectedDifficulty: 'basic' },
+    { level: 'mid', expectedDifficulty: 'intermediate' },
+    { level: 'senior', expectedDifficulty: 'advanced' },
+  ])(
+    'forwards session level "$level" as difficulty "$expectedDifficulty" to evaluateTranscript (FX-4)',
+    async ({ level, expectedDifficulty }) => {
+      (prisma.session.findUniqueOrThrow as any).mockResolvedValueOnce({
+        ...SESSION,
+        level,
+        jobContext: 'Backend API role',
+        turns: TURNS,
+      });
+      vi.mocked(evaluateTranscript).mockResolvedValueOnce({ summary: 'Solid.', scores: SCORES });
+
+      await handleSessionEnded(JOB);
+
+      expect(evaluateTranscript).toHaveBeenCalledWith(
+        {
+          roleId: 'backend-developer',
+          turns: TURNS,
+          difficulty: expectedDifficulty,
+          jobContext: 'Backend API role',
+        },
+        {}
+      );
+    }
+  );
+
+  it.each([null, undefined, '', '   ', 'principal', 'constructor'])(
+    'forwards difficulty: undefined when session level is missing or unsupported (%j) (FX-4)',
+    async (level) => {
+      (prisma.session.findUniqueOrThrow as any).mockResolvedValueOnce({
+        ...SESSION,
+        level,
+        turns: TURNS,
+      });
+      vi.mocked(evaluateTranscript).mockResolvedValueOnce({ summary: 'Solid.', scores: SCORES });
+
+      await handleSessionEnded(JOB);
+
+      expect(evaluateTranscript).toHaveBeenCalledWith(
+        {
+          roleId: 'backend-developer',
+          turns: TURNS,
+          difficulty: undefined,
+          jobContext: undefined,
+        },
+        {}
+      );
+    }
+  );
   it('given a session with no candidate answers, saves error: "no_answers" without failing the job or calling the evaluator (FX-3)', async () => {
     const aiOnlyTurns = [
       { id: 't1', sessionId: 'sess-1', turnIndex: 1, speaker: 'AI', text: 'Tell me about an API.', timestampSec: 1, createdAt: new Date() },
