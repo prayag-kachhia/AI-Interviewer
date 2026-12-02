@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../server';
 import prisma from '../db';
 import { mintVoiceToken, VoiceProviderTimeoutError } from '../services/voice-provider.service';
+import { resetRateLimiters } from '../middleware/rate-limit';
 
 vi.mock('@supabase/supabase-js', () => {
   const getUserMock = vi.fn();
@@ -50,6 +51,7 @@ const OWN_LIVE_SESSION = {
 describe('LS3 — POST /api/sessions/:id/voice-token', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetRateLimiters();
     __getUserMock.mockResolvedValue({
       data: { user: { id: AUTH_USER.supabaseUserId, email: AUTH_USER.email } },
       error: null,

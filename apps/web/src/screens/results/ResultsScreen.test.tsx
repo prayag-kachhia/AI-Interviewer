@@ -170,6 +170,35 @@ test("given feedback failed, when I press Try again, then it goes back to prepar
   expect(await screen.findByText("Ready after retry.")).toBeInTheDocument();
 });
 
+test("given feedback failed, when Try again returns 429, then the server rate-limit message is shown", async () => {
+  const { AxiosError } = await import("axios");
+  vi.mocked(getFeedback).mockResolvedValue({ sessionId: "s1", status: "failed" });
+  const rateLimitErr = new AxiosError(
+    "Request failed with status code 429",
+    "ERR_BAD_REQUEST",
+    undefined,
+    undefined,
+    {
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: {},
+      config: {} as any,
+      data: {
+        success: false,
+        message: "Too many feedback retry requests. Please wait before trying again.",
+      },
+    }
+  );
+  vi.mocked(retryFeedback).mockRejectedValueOnce(rateLimitErr);
+
+  renderResults();
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  expect(
+    await screen.findByText("Too many feedback retry requests. Please wait before trying again.")
+  ).toBeInTheDocument();
+});
+
 test("given feedback failed, then the screen says so", async () => {
   vi.mocked(getFeedback).mockResolvedValue({
     sessionId: "s1",

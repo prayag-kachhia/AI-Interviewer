@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth';
+import { voiceTokenLimiter, nextQuestionLimiter } from '../middleware/rate-limit';
 import {
   createSession,
   getOwnedSession,
@@ -115,7 +116,7 @@ router.patch('/:id/keep', authenticate, async (req, res) => {
   });
 });
 // POST /api/sessions/:id/voice-token
-router.post('/:id/voice-token', authenticate, async (req, res) => {
+router.post('/:id/voice-token', authenticate, voiceTokenLimiter, async (req, res) => {
   const userId = req.user!.id;
   const id = req.params.id as string;
 
@@ -131,7 +132,7 @@ router.post('/:id/voice-token', authenticate, async (req, res) => {
 });
 
 // POST /api/sessions/:id/next-question
-router.post('/:id/next-question', authenticate, async (req, res) => {
+router.post('/:id/next-question', authenticate, nextQuestionLimiter, async (req, res) => {
   const userId = req.user!.id;
   const id = req.params.id as string;
   const { remainingSeconds } = req.body ?? {};

@@ -11,6 +11,7 @@ import {
 } from '../services/feedback.service';
 import { evaluateTranscript, NoCandidateAnswersError } from '../services/evaluator.service';
 import { isTransientError, processNextJob } from '../services/job-queue.service';
+import { resetRateLimiters } from '../middleware/rate-limit';
 
 vi.mock('@supabase/supabase-js', () => {
   const getUserMock = vi.fn();
@@ -89,6 +90,7 @@ const SCORES = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetRateLimiters();
   __getUserMock.mockResolvedValue({ data: { user: { id: USER.supabaseUserId, email: USER.email } }, error: null });
   (prisma.user.findUnique as any).mockResolvedValue({ ...USER, passwordHash: 'x' });
 });

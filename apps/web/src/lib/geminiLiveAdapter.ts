@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { getVoiceToken } from './api';
 import {
   base64Decode,
@@ -123,7 +124,15 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
         token = await getVoiceToken(this.sessionId);
       } catch (err) {
         if (this.abandoned()) return;
-        const msg = err instanceof Error ? err.message : String(err);
+        const serverMsg = axios.isAxiosError<{ message?: unknown }>(err)
+          ? err.response?.data?.message
+          : undefined;
+        const msg =
+          typeof serverMsg === 'string' && serverMsg.trim()
+            ? serverMsg
+            : err instanceof Error
+              ? err.message
+              : String(err);
         // If already reconnecting after a network drop (e.g. Wi-Fi off), keep retrying instead of aborting.
         if (this.reconnectAttempts > 0) {
           this.onDropped(msg);
