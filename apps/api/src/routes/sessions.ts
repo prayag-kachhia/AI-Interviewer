@@ -14,8 +14,8 @@ import {
   validateEndReason,
 } from '../services/session.service';
 import { mintVoiceToken } from '../services/voice-provider.service';
-import { briefingFor } from '../services/briefing.service';
-import { generateNextQuestion } from '../services/interviewer.service';
+import { briefingFor, type BriefingOptions } from '../services/briefing.service';
+import { generateNextQuestion, type NextQuestionOptions } from '../services/interviewer.service';
 import { CreateSessionInput, RoleList, ROLES, VoiceToken } from '@interview/contracts';
 
 const router = Router();
@@ -125,7 +125,17 @@ router.post('/:id/voice-token', authenticate, voiceTokenLimiter, async (req, res
     throw new SessionEndedError();
   }
 
-  const briefing = await briefingFor(session);
+  const briefingOptions: BriefingOptions = req.user?.githubUsername
+    ? { verifiedGitHubLogin: req.user.githubUsername }
+    : req.user?.isGitHubUser
+      ? {
+          verifiedGitHubLogin: null,
+          isGitHubUser: true,
+          supabaseUserId: req.user.supabaseUserId ?? null,
+        }
+      : { verifiedGitHubLogin: null };
+
+  const briefing = await briefingFor(session, briefingOptions);
 
   const token = await mintVoiceToken({ briefing });
   res.status(200).json({ success: true, data: VoiceToken.parse({ token }) });
@@ -137,9 +147,21 @@ router.post('/:id/next-question', authenticate, nextQuestionLimiter, async (req,
   const id = req.params.id as string;
   const { remainingSeconds } = req.body ?? {};
 
+  const nextOptions: NextQuestionOptions = {};
+  if (typeof remainingSeconds === 'number') {
+    nextOptions.remainingSeconds = remainingSeconds;
+  }
+  if (req.user?.githubUsername) {
+    nextOptions.verifiedGitHubLogin = req.user.githubUsername;
+  } else if (req.user?.isGitHubUser) {
+    nextOptions.verifiedGitHubLogin = null;
+    nextOptions.isGitHubUser = true;
+    nextOptions.supabaseUserId = req.user.supabaseUserId ?? null;
+  }
+
   const turn =
-    typeof remainingSeconds === 'number'
-      ? await generateNextQuestion(id, userId, { remainingSeconds })
+    Object.keys(nextOptions).length > 0
+      ? await generateNextQuestion(id, userId, nextOptions)
       : await generateNextQuestion(id, userId);
   res.status(200).json({ success: true, data: turn });
 });

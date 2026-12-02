@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { AppError } from '../errors';
 import { getOwnedSession, addTurn, listTurns, SessionEndedError } from './session.service';
-import { briefingFor } from './briefing.service';
+import { briefingFor, type BriefingOptions } from './briefing.service';
 import type { EvaluationUsageMetadata } from './evaluator.service';
 import { recordNextQuestionUsage } from './feedback.service';
 
@@ -31,6 +31,9 @@ export interface NextQuestionOptions {
   generate?: (prompt: string) => Promise<string | GenerateQuestionResult>;
   timeoutMs?: number;
   remainingSeconds?: number;
+  verifiedGitHubLogin?: string | null;
+  isGitHubUser?: boolean;
+  supabaseUserId?: string | null;
 }
 
 export function buildNextQuestionPrompt(
@@ -123,7 +126,24 @@ export async function generateNextQuestion(
 
   const turns = await listTurns(sessionId, userId);
 
-  const briefing = await briefingFor(session);
+  const briefingOptions: BriefingOptions | undefined =
+    options.verifiedGitHubLogin !== undefined ||
+    options.isGitHubUser !== undefined ||
+    options.supabaseUserId !== undefined
+      ? {
+          ...(options.verifiedGitHubLogin !== undefined
+            ? { verifiedGitHubLogin: options.verifiedGitHubLogin }
+            : {}),
+          ...(options.isGitHubUser !== undefined ? { isGitHubUser: options.isGitHubUser } : {}),
+          ...(options.supabaseUserId !== undefined
+            ? { supabaseUserId: options.supabaseUserId }
+            : {}),
+        }
+      : undefined;
+
+  const briefing = briefingOptions
+    ? await briefingFor(session, briefingOptions)
+    : await briefingFor(session);
   const prompt = buildNextQuestionPrompt(briefing, turns, {
     remainingSeconds: options.remainingSeconds,
   });

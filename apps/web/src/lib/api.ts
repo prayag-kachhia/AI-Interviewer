@@ -5,6 +5,7 @@ import {
   CreateSessionInput,
   EndReason,
   Feedback,
+  GitHubContributionsSummary,
   ImprovementPlan,
   VoiceToken,
 } from '@interview/contracts';
@@ -124,6 +125,12 @@ export const exportMyData = async (): Promise<Blob> => {
     responseType: 'blob',
   });
   return data;
+};
+
+// Verified meaningful GitHub contributions summary (FR-10, VM-13).
+export const getMyGithubContributions = async (): Promise<GitHubContributionsSummary> => {
+  const { data } = await api.get<{ success: boolean; data?: unknown }>('/me/github');
+  return GitHubContributionsSummary.parse(data.data);
 };
 
 // Owner Dashboard platform statistics (FR-32, Issue #201).

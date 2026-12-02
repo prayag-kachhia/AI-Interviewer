@@ -1,13 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { exportMyData, getLatestResume } from '../../lib/api';
+import { exportMyData, getLatestResume, getMyGithubContributions } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
-import type { ResumeData } from '../../types';
+import type { GitHubContributionsSummary, ResumeData } from '../../types';
 import {
   Mail, Phone, Briefcase, GraduationCap,
   FolderGit2, Code2, Award, Languages, Loader2, ArrowLeft,
   Trash2, ShieldAlert, AlertTriangle, AlertCircle, Download, FileText,
-  Link2, CheckCircle2,
+  Link2, CheckCircle2, GitPullRequest, Star, ExternalLink, RefreshCw,
   type LucideIcon,
 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -29,6 +29,9 @@ import {
 
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+
+const isSafeExternalUrl = (url?: string | null): url is string =>
+  typeof url === 'string' && /^https?:\/\//i.test(url.trim());
 
 const Section: React.FC<{ icon: LucideIcon; title: string; children: React.ReactNode }> = ({ icon: Icon, title, children }) => (
   <section>
@@ -74,8 +77,64 @@ export const Profile: React.FC = () => {
   const [linkingGitHub, setLinkingGitHub] = useState(false);
   const [linkingError, setLinkingError] = useState('');
 
+  // GitHub contributions summary states
+  const [githubSummary, setGithubSummary] = useState<GitHubContributionsSummary | null>(null);
+  const [githubLoading, setGithubLoading] = useState(true);
+  const [githubError, setGithubError] = useState('');
+
   const { user, deleteAccount, linkGitHubIdentity, refreshIdentities } = useAuth();
   const navigate = useNavigate();
+
+  const isGoogleConnected = hasGoogleIdentity(user?.identities);
+  const googleIdentity = user?.identities?.find((id) => id.provider === 'google');
+  const googleEmail = googleIdentity?.email;
+
+  const isGitHubConnected = hasGitHubIdentity(user?.identities) || Boolean(user?.githubUsername);
+  const verifiedGitHubUsername = user?.githubUsername || getVerifiedGitHubUsername(user?.identities);
+
+  const fetchGithubContributions = useCallback(async () => {
+    setGithubLoading(true);
+    setGithubError('');
+    try {
+      const summary = await getMyGithubContributions();
+      setGithubSummary(summary);
+    } catch (err: any) {
+      setGithubError(
+        err?.response?.data?.message || err?.message || 'Failed to load GitHub contributions.'
+      );
+    } finally {
+      setGithubLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setGithubLoading(true);
+    setGithubError('');
+
+    getMyGithubContributions()
+      .then((summary) => {
+        if (!cancelled) {
+          setGithubSummary(summary);
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setGithubError(
+            err?.response?.data?.message || err?.message || 'Failed to load GitHub contributions.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setGithubLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isGitHubConnected, verifiedGitHubUsername]);
 
   useEffect(() => {
     const urlError = getOAuthErrorFromUrl(window.location.search, window.location.hash);
@@ -187,13 +246,6 @@ export const Profile: React.FC = () => {
     }
   };
 
-  const isGoogleConnected = hasGoogleIdentity(user?.identities);
-  const googleIdentity = user?.identities?.find((id) => id.provider === 'google');
-  const googleEmail = googleIdentity?.email;
-
-  const isGitHubConnected = hasGitHubIdentity(user?.identities) || Boolean(user?.githubUsername);
-  const verifiedGitHubUsername = user?.githubUsername || getVerifiedGitHubUsername(user?.identities);
-
   const connectedAccountsCard = (
     <Card className="mt-10 border-border">
       <CardHeader>
@@ -285,6 +337,131 @@ export const Profile: React.FC = () => {
             )}
           </div>
         </div>
+      </CardContent>
+    </Card>
+  );
+
+  const githubContributionsCard = (
+    <Card className="mt-10 border-border">
+      <CardHeader>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-3 text-xl">
+              <GitPullRequest className="size-6 text-primary" /> GitHub Contributions
+            </CardTitle>
+            <CardDescription>
+              Summary of your verified, merged open-source code contributions across active public repositories.
+            </CardDescription>
+          </div>
+          {githubSummary?.linked && !githubLoading && !githubError && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="default">
+                {githubSummary.meaningfulCount}{' '}
+                {githubSummary.meaningfulCount === 1 ? 'meaningful contribution' : 'meaningful contributions'}
+              </Badge>
+              <Badge variant="secondary">
+                {githubSummary.repoCount}{' '}
+                {githubSummary.repoCount === 1 ? 'repository' : 'repositories'}
+              </Badge>
+              {githubSummary.pending && <Badge variant="pending">Syncing</Badge>}
+            </div>
+          )}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {githubLoading ? (
+          <div className="flex items-center gap-3 py-4 text-sm text-muted-foreground" role="status">
+            <Loader2 className="size-4 text-primary motion-safe:animate-spin" />
+            <span>Loading GitHub contributions...</span>
+          </div>
+        ) : githubError ? (
+          <Alert variant="error">
+            <AlertCircle />
+            <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+              <AlertDescription>{githubError}</AlertDescription>
+              <Button type="button" variant="outline" size="sm" onClick={fetchGithubContributions}>
+                <RefreshCw className="size-3.5" /> Retry
+              </Button>
+            </div>
+          </Alert>
+        ) : !isGitHubConnected || (githubSummary && !githubSummary.linked) ? (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-border p-5">
+            <div className="text-sm text-muted-foreground">
+              GitHub is not linked to your account. Link your GitHub account to analyze and display your open-source contributions.
+            </div>
+            {!isGitHubConnected && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleConnectGitHub}
+                disabled={linkingGitHub}
+              >
+                <GitHubIcon className="size-4" />
+                <span>Link GitHub account</span>
+              </Button>
+            )}
+          </div>
+        ) : githubSummary?.pending && githubSummary.contributions.length === 0 ? (
+          <div className="flex items-center gap-3 rounded-md border border-border p-5 text-sm text-muted-foreground" role="status">
+            <Loader2 className="size-4 text-primary motion-safe:animate-spin" />
+            <span>Analyzing your public GitHub contributions. Refresh shortly to view your summary.</span>
+          </div>
+        ) : !githubSummary || githubSummary.contributions.length === 0 ? (
+          <div className="rounded-md border border-border p-5 text-sm text-muted-foreground">
+            <p className="font-medium text-foreground">No meaningful open-source contributions found yet.</p>
+            <p className="mt-1">
+              Only merged code changes of meaningful size in active public repositories outside your own account are included.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {githubSummary.fetchedAt && (
+              <div className="text-xs text-muted-foreground">
+                Last analyzed: {new Date(githubSummary.fetchedAt).toLocaleDateString()}
+                {githubSummary.login ? ` (@${githubSummary.login})` : ''}
+              </div>
+            )}
+            <ul className="space-y-3">
+              {githubSummary.contributions.map((item) => (
+                <li
+                  key={`${item.repoName}#${item.prNumber}`}
+                  className="rounded-md border border-border p-4 space-y-2"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="font-mono font-medium text-foreground">{item.repoName}</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Star className="size-3.5 text-primary" />
+                          {item.repoStars.toLocaleString()}
+                        </span>
+                        <Badge variant="outline">PR #{item.prNumber}</Badge>
+                      </div>
+                      <h3 className="text-sm font-semibold text-foreground">{item.title}</h3>
+                    </div>
+                    {isSafeExternalUrl(item.prUrl) && (
+                      <a
+                        href={item.prUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline shrink-0"
+                      >
+                        View PR <ExternalLink className="size-3.5" />
+                      </a>
+                    )}
+                  </div>
+                  <p className="text-sm leading-relaxed text-muted-foreground">{item.summary}</p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-muted-foreground">
+                    <span>+{item.additions} / -{item.deletions}</span>
+                    <span>
+                      {item.filesChanged} {item.filesChanged === 1 ? 'file' : 'files'} changed
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -435,6 +612,7 @@ export const Profile: React.FC = () => {
             </CardContent>
           </Card>
           {connectedAccountsCard}
+          {githubContributionsCard}
           {dangerZone}
         </div>
         {deleteDialog}
@@ -529,6 +707,7 @@ export const Profile: React.FC = () => {
       </Card>
 
       {connectedAccountsCard}
+      {githubContributionsCard}
       {dangerZone}
       {deleteDialog}
     </div>

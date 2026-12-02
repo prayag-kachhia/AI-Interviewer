@@ -13,6 +13,8 @@ export type {
   InsightTopic,
   UpdateRoadmapProgressInput,
   CategoryScore,
+  GitHubContributionsSummary,
+  GitHubContributionSummaryItem,
 } from '@interview/contracts';
 import type { CandidateProfile, Role, Session, Turn, ImprovementPlan, CategoryScore, ResumeMatch } from '@interview/contracts';
 
