@@ -5,6 +5,7 @@ import prisma from '../db';
 import { analyzeResumeWithAI } from '../services/gemini.service';
 import { extractTextFromPdfBuffer, InvalidPdfError } from '../services/pdf.service';
 import { isResumeHeuristically, hasContactInfo, hasResumeSection } from '../services/heuristic.service';
+import { resetRateLimiters } from '../middleware/rate-limit';
 
 const mockGenerateContent = vi.fn();
 
@@ -63,6 +64,7 @@ describe('Resume Analysis, Fallback, and Non-Resume Validation (JR-11 / Issue #2
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetRateLimiters();
     process.env = { ...originalEnv };
   });
 
