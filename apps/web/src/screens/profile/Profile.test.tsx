@@ -247,7 +247,10 @@ test('Cancel button closes the dialog and resets confirmation input', async () =
 });
 
 test('successful deletion calls deleteAccount and navigates to /login with success message', async () => {
-  mockDeleteAccount.mockResolvedValueOnce({ success: true, message: 'Account deleted' });
+  mockDeleteAccount.mockImplementationOnce(async (onDeleted?: () => void) => {
+    onDeleted?.();
+    return { success: true, message: 'Account deleted' };
+  });
   await renderWithoutResume();
 
   fireEvent.click(screen.getByRole('button', { name: /delete account/i }));
@@ -260,6 +263,7 @@ test('successful deletion calls deleteAccount and navigates to /login with succe
 
   await waitFor(() =>
     expect(mockNavigate).toHaveBeenCalledWith('/login', {
+      replace: true,
       state: {
         message: 'Your account and all associated data have been permanently deleted.',
         mode: 'signin',
@@ -286,12 +290,17 @@ test('failed deletion displays error, keeps user signed in, and does not navigat
 });
 
 test('loading state prevents duplicate deletion submissions while in progress', async () => {
-  let resolvePromise: (value: { success: boolean }) => void = () => {};
+  let resolvePromise: (value: { success: boolean }) => void = () => { };
+  let onDeleted: (() => void) | undefined;
+
   const pendingPromise = new Promise<{ success: boolean }>((resolve) => {
     resolvePromise = resolve;
   });
 
-  mockDeleteAccount.mockReturnValueOnce(pendingPromise);
+  mockDeleteAccount.mockImplementationOnce((callback?: () => void) => {
+    onDeleted = callback;
+    return pendingPromise;
+  });
   await renderWithoutResume();
 
   fireEvent.click(screen.getByRole('button', { name: /delete account/i }));
@@ -310,6 +319,7 @@ test('loading state prevents duplicate deletion submissions while in progress', 
   expect(mockDeleteAccount).toHaveBeenCalledTimes(1);
 
   // Resolve the deletion
+  onDeleted?.();
   resolvePromise({ success: true });
   await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/login', expect.anything()));
 });
@@ -516,7 +526,7 @@ test('linking errors are displayed correctly in an Alert', async () => {
 });
 
 test('duplicate submissions are prevented while linking is in progress', async () => {
-  let resolvePromise: (val: any) => void = () => {};
+  let resolvePromise: (val: any) => void = () => { };
   mockLinkGitHubIdentity.mockImplementationOnce(
     () => new Promise((resolve) => { resolvePromise = resolve; })
   );

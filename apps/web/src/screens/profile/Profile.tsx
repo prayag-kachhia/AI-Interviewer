@@ -63,7 +63,7 @@ export const Profile: React.FC = () => {
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
-  
+
   // Account deletion states
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -152,21 +152,19 @@ export const Profile: React.FC = () => {
     if (deleting) return;
     setDeleting(true);
     setDeleteError('');
-    try {
-      const res = await deleteAccount();
-      if (res.success) {
-        navigate('/login', {
-          state: {
-            message: 'Your account and all associated data have been permanently deleted.',
-            mode: 'signin',
-          },
-        });
-      } else {
-        setDeleteError(res.message || 'Failed to delete account');
-        setDeleting(false);
-      }
-    } catch (err: any) {
-      setDeleteError(err.message || 'Failed to delete account');
+
+    const res = await deleteAccount(() => {
+      navigate('/login', {
+        replace: true,
+        state: {
+          message: 'Your account and all associated data have been permanently deleted.',
+          mode: 'signin',
+        },
+      });
+    });
+
+    if (!res.success) {
+      setDeleteError(res.message || 'Failed to delete account');
       setDeleting(false);
     }
   };

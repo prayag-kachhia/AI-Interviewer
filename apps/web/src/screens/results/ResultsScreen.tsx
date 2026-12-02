@@ -216,7 +216,7 @@ export function ResultsScreen() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8">
+    <div className="mx-auto max-w-5xl space-y-6 px-4 pb-8 pt-28">
       {(!feedback || feedback.status === "pending") && (
         <Alert role="status" className="border-border bg-card">
           <AlertTitle className="text-base font-semibold">Preparing Feedback</AlertTitle>

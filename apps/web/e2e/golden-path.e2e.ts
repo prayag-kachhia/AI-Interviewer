@@ -3,6 +3,12 @@ import { expect, test } from '@playwright/test';
 import { FAKE_SUMMARY } from './fake-gemini.ts';
 
 const RESUME = fileURLToPath(new URL('./fixtures/resume.pdf', import.meta.url));
+const FAKE_GEMINI_PORT = Number(process.env.FAKE_GEMINI_PORT ?? 4100);
+
+test.beforeEach(async ({ request }) => {
+  const res = await request.post(`http://127.0.0.1:${FAKE_GEMINI_PORT}/__reset`);
+  expect(res.ok()).toBe(true);
+});
 
 /**
  * The main flow a candidate takes: sign in, upload a resume, set up a typed interview,

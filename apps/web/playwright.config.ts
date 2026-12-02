@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * The end-to-end golden path (P-14): a real browser against a real API and database, with
+ * GUI end-to-end test suite: real browsers against a real API and database, with
  * Gemini replaced by e2e/fake-gemini.ts. Sign-in uses the real Supabase project and a dedicated
  * test account.
  *
@@ -12,7 +12,7 @@ const API_PORT = 3100;
 const WEB_PORT = 5174;
 const FAKE_GEMINI_PORT = 4100;
 
-const required = ['DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_ANON_KEY'] as const;
+const required = ['DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] as const;
 for (const name of required) {
   if (!process.env[name]) throw new Error(`${name} must be set to run the end-to-end test`);
 }
@@ -23,12 +23,27 @@ export default defineConfig({
   timeout: 120_000,
   expect: { timeout: 15_000 },
   retries: process.env.CI ? 1 : 0,
+  // Tests share a single E2E Supabase user, throwaway Postgres DB, and fake-gemini server.
+  workers: 1,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    ...devices['Desktop Chrome'],
     baseURL: `http://localhost:${WEB_PORT}`,
     trace: 'retain-on-failure',
   },
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'firefox',
+      use: { ...devices['Desktop Firefox'] },
+    },
+    {
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'] },
+    },
+  ],
   webServer: [
     {
       command: 'bun e2e/fake-gemini.ts',
@@ -43,7 +58,7 @@ export default defineConfig({
         DATABASE_URL: process.env.DATABASE_URL!,
         SUPABASE_URL: process.env.SUPABASE_URL!,
         // The API only verifies sign-in tokens here, which the public anon key can do.
-        SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_ANON_KEY!,
+        SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY!,
         WEB_ORIGIN: `http://localhost:${WEB_PORT}`,
         GEMINI_API_KEY: 'e2e-fake-key',
         GOOGLE_GEMINI_BASE_URL: `http://127.0.0.1:${FAKE_GEMINI_PORT}`,
