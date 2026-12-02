@@ -45,10 +45,12 @@ vi.mock('../services/interviewer.service', async (importOriginal: () => Promise<
   };
 });
 
+
 vi.mock('../services/pdf.service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/pdf.service')>();
   return {
     ...actual,
+    isPdfBuffer: vi.fn().mockReturnValue(true),
     extractTextFromPdfBuffer: vi.fn().mockResolvedValue('Resume text for Jane Doe'),
   };
 });
