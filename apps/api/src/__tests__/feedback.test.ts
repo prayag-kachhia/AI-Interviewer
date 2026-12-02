@@ -9,7 +9,7 @@ import {
   mergeNextQuestionUsage,
   mergeEvaluatorUsage,
 } from '../services/feedback.service';
-import { evaluateTranscript } from '../services/evaluator.service';
+import { evaluateTranscript, NoCandidateAnswersError } from '../services/evaluator.service';
 import { isTransientError, processNextJob } from '../services/job-queue.service';
 
 vi.mock('@supabase/supabase-js', () => {
@@ -31,7 +31,13 @@ vi.mock('../db', () => ({
   },
 }));
 
-vi.mock('../services/evaluator.service', () => ({ evaluateTranscript: vi.fn() }));
+vi.mock('../services/evaluator.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/evaluator.service')>();
+  return {
+    ...actual,
+    evaluateTranscript: vi.fn(),
+  };
+});
 
 import * as supabase from '@supabase/supabase-js';
 const { __getUserMock } = supabase as any;
@@ -202,6 +208,78 @@ describe('FB3 — session.ended job handler', () => {
       where: { sessionId: 'sess-1' },
       create: { sessionId: 'sess-1', status: 'ready', summary: 'Solid.', scores: SCORES, error: null },
       update: { status: 'ready', summary: 'Solid.', scores: SCORES, error: null },
+    });
+  });
+
+  it('given a session with no candidate answers, saves error: "no_answers" without failing the job or calling the evaluator (FX-3)', async () => {
+    const aiOnlyTurns = [
+      { id: 't1', sessionId: 'sess-1', turnIndex: 1, speaker: 'AI', text: 'Tell me about an API.', timestampSec: 1, createdAt: new Date() },
+    ];
+    (prisma.session.findUniqueOrThrow as any).mockResolvedValueOnce({ ...SESSION, turns: aiOnlyTurns });
+
+    await expect(handleSessionEnded(JOB)).resolves.toBeUndefined();
+
+    expect(evaluateTranscript).not.toHaveBeenCalled();
+    expect(prisma.job.create).not.toHaveBeenCalled();
+    expect(prisma.feedback.upsert).toHaveBeenCalledWith({
+      where: { sessionId: 'sess-1' },
+      create: {
+        sessionId: 'sess-1',
+        status: 'failed',
+        summary: null,
+        scores: [],
+        error: 'no_answers',
+      },
+      update: {
+        status: 'failed',
+        summary: null,
+        scores: [],
+        error: 'no_answers',
+      },
+    });
+  });
+
+  it('given evaluateTranscript throws NoCandidateAnswersError, saves error: "no_answers" without failing the job (FX-3)', async () => {
+    (prisma.session.findUniqueOrThrow as any).mockResolvedValueOnce({ ...SESSION, turns: TURNS });
+    vi.mocked(evaluateTranscript).mockRejectedValueOnce(new NoCandidateAnswersError());
+
+    await expect(handleSessionEnded(JOB)).resolves.toBeUndefined();
+
+    expect(prisma.job.create).not.toHaveBeenCalled();
+    expect(prisma.feedback.upsert).toHaveBeenCalledWith({
+      where: { sessionId: 'sess-1' },
+      create: {
+        sessionId: 'sess-1',
+        status: 'failed',
+        summary: null,
+        scores: [],
+        error: 'no_answers',
+      },
+      update: {
+        status: 'failed',
+        summary: null,
+        scores: [],
+        error: 'no_answers',
+      },
+    });
+  });
+
+  it('completes the job cleanly (no failed job) when session has no candidate answers via processNextJob (FX-3)', async () => {
+    (prisma.$transaction as any).mockImplementationOnce(async (callback: any) => {
+      return callback({
+        $executeRaw: vi.fn(),
+        $queryRaw: vi.fn().mockResolvedValueOnce([JOB]),
+      });
+    });
+    (prisma.session.findUniqueOrThrow as any).mockResolvedValueOnce({ ...SESSION, turns: [] });
+    (prisma.job.update as any).mockResolvedValueOnce({ ...JOB, status: 'completed' });
+
+    const claimed = await processNextJob('worker-test', handleSessionEnded);
+
+    expect(claimed).toEqual(JOB);
+    expect(prisma.job.update).toHaveBeenCalledWith({
+      where: { id: JOB.id },
+      data: { status: 'completed', lockedBy: null, lockedAt: null },
     });
   });
 });
@@ -463,6 +541,49 @@ describe('FB3 — GET /api/sessions/:id/feedback', () => {
         error: null,
       },
     });
+  });
+
+  it('given feedback failed due to no candidate answers, returns error: "no_answers" (FX-3)', async () => {
+    (prisma.session.findFirst as any).mockResolvedValueOnce(SESSION);
+    (prisma.feedback.findUnique as any).mockResolvedValueOnce({
+      id: 'f1',
+      sessionId: 'sess-1',
+      status: 'failed',
+      summary: null,
+      scores: [],
+      error: 'no_answers',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const res = await get('sess-1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({
+      sessionId: 'sess-1',
+      status: 'failed',
+      error: 'no_answers',
+    });
+  });
+
+  it('given feedback failed for an internal error, omits raw internal error details (NFR-09)', async () => {
+    (prisma.session.findFirst as any).mockResolvedValueOnce(SESSION);
+    (prisma.feedback.findUnique as any).mockResolvedValueOnce({
+      id: 'f1',
+      sessionId: 'sess-1',
+      status: 'failed',
+      summary: null,
+      scores: [],
+      error: 'GEMINI_API_KEY is not configured',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const res = await get('sess-1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ sessionId: 'sess-1', status: 'failed' });
+    expect(res.body.data.error).toBeUndefined();
   });
 
   it("given another candidate's session, then 404 (FR-27)", async () => {

@@ -8,7 +8,6 @@ import type {
   SessionResponse,
   SessionsListResponse,
   TurnResponse,
-  TurnsListResponse,
   TurnSpeaker,
 } from '../types';
 
@@ -115,11 +114,6 @@ export const createSession = async (setup: z.input<typeof CreateSessionInput>): 
 
 export const getSession = async (sessionId: string): Promise<SessionResponse> => {
   const { data } = await api.get<SessionResponse>(`/sessions/${sessionId}`);
-  return data;
-};
-
-export const getTurns = async (sessionId: string): Promise<TurnsListResponse> => {
-  const { data } = await api.get<TurnsListResponse>(`/sessions/${sessionId}/turns`);
   return data;
 };
 
