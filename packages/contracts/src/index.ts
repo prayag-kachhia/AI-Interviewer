@@ -13,9 +13,10 @@ export type Role = z.infer<typeof Role>;
 export const RoleList = z.array(Role);
 export type RoleList = z.infer<typeof RoleList>;
 
-// STUB (content work, owner: lead): the one role list, shared by the API
-// (which validates role ids against it) and the web app (which shows it),
-// until roles and their briefings are stored in the database.
+// The one role list, shared by the API (which validates role ids against it)
+// and the web app (which shows it). Roles live in code by design: editing them
+// from an admin screen (FR-31) was deferred. docs/guides/add-a-role.md shows how
+// to add one.
 export const ROLES: RoleList = [
   {
     id: "software-engineer",

@@ -244,15 +244,15 @@ end-to-end test points the Gemini SDK at a fake server (`apps/web/e2e/fake-gemin
 
 ## 14. Known gaps (be honest about these)
 
-From the 19 Nov review:
+From the 19 Nov review, re-checked on 2 Dec. Each open gap is a Sprint 6 issue:
 - **Abandoned interviews stay LIVE.** Nothing on the server ends a session the candidate walked
-  away from, so it is never graded and never purged.
-- **A hidden tab keeps streaming** the microphone to Gemini Live.
+  away from, so it is never graded and never purged (FX-1, #329).
+- **A hidden tab keeps streaming** the microphone to Gemini Live (FX-2, #330).
 - **No rate limits** on the endpoints that call Gemini (S-9, #167).
-- **Grading ignores the chosen level** (entry, mid, senior), and typed mode never gets the
-  2-minute wrap-up cue.
-- **A Gemini rate-limit error** uses up all 3 attempts within seconds, because retries have no
-  delay.
+- **Grading ignores the chosen level** (entry, mid, senior) (FX-4, #332), and typed mode never
+  gets the 2-minute wrap-up cue (FX-5, #333).
+- **A Gemini timeout or server error is retried straight away.** Rate-limit errors have waited
+  before retrying since #324; the other transient errors don't yet (FX-7, #335).
 - **Long interviews take more than 15 seconds to grade** (NFR-03 is Partial); quality was put
   first.
 
