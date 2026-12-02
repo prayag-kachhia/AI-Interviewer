@@ -2,13 +2,6 @@
 import axios from "axios";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
-import {
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  Radar,
-} from "recharts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,12 +12,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
 import { cn } from "@/lib/utils";
 import {
   deleteSession,
@@ -34,6 +21,7 @@ import {
 } from "../../lib/api";
 import { useFeedback } from "./useFeedback";
 import { PerAnswerFeedbackSection } from "./PerAnswerFeedbackSection";
+import { RubricRadarChart } from "./RubricRadarChart";
 import {
   calculateSummaryStats,
   downloadMarkdownFile,
@@ -42,13 +30,6 @@ import {
 } from "./resultsSummary";
 import { formatEndReason, type Session, type Turn, type TurnSpeaker } from "@interview/contracts";
 import "./ResultsScreen.css";
-
-const chartConfig = {
-  score: {
-    label: "Score",
-    color: "var(--primary)",
-  },
-} satisfies ChartConfig;
 
 export function formatSpeaker(speaker: TurnSpeaker | string): string {
   if (speaker === "AI") return "AI Interviewer";
@@ -427,7 +408,7 @@ export function ResultsScreen() {
                 <CardTitle>Rubric Evaluation</CardTitle>
                 <CardDescription>Radar overview of assessed rubric categories</CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="px-3 sm:px-6">
                 {radarData.length === 0 ? (
                   <div className="flex h-56 flex-col items-center justify-center text-center">
                     <p className="text-sm text-muted-foreground">
@@ -436,44 +417,7 @@ export function ResultsScreen() {
                   </div>
                 ) : (
                   <>
-                    <div
-                      role="img"
-                      aria-label="Radar chart showing rubric scores on a 1 to 5 scale"
-                      className="mx-auto w-full max-w-[340px]"
-                    >
-                      <ChartContainer
-                        config={chartConfig}
-                        className="aspect-square max-h-[280px] w-full"
-                      >
-                        <RadarChart data={radarData} outerRadius="46%">
-                          <PolarGrid stroke="var(--border)" className="stroke-border" />
-                          <PolarAngleAxis
-                            dataKey="category"
-                            tick={{ fill: "var(--foreground)", fontSize: 11 }}
-                          />
-                          <PolarRadiusAxis
-                            angle={30}
-                            domain={[0, 5]}
-                            ticks={[1, 2, 3, 4, 5]}
-                            stroke="var(--border)"
-                            tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                          />
-                          <ChartTooltip
-                            cursor={false}
-                            content={<ChartTooltipContent hideLabel indicator="line" />}
-                          />
-                          <Radar
-                            {...({
-                              name: "Score",
-                              dataKey: "score",
-                              stroke: "var(--primary)",
-                              fill: "var(--primary)",
-                              fillOpacity: 0.35,
-                            } as any)}
-                          />
-                        </RadarChart>
-                      </ChartContainer>
-                    </div>
+                    <RubricRadarChart data={radarData} />
 
                     <div className="sr-only">
                       <h3>Rubric Scores</h3>

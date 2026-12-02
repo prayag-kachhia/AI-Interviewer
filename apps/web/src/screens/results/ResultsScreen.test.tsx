@@ -5,6 +5,7 @@ import { axe } from "vitest-axe";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { ResultsScreen } from "./ResultsScreen";
+import { RadarAngleTick } from "./RubricRadarChart";
 import {
   deleteSession,
   getFeedback,
@@ -1137,4 +1138,108 @@ test("has no accessibility violations in pending feedback state", async () => {
   await screen.findByRole("status");
 
   expect(await axe(container)).toHaveNoViolations();
+});
+
+test("RadarAngleTick keeps short labels on one line and splits unusually long single-word labels", () => {
+  const { container } = render(
+    <svg width={320} height={290}>
+      <RadarAngleTick
+        x={160}
+        y={80}
+        cx={160}
+        cy={160}
+        textAnchor="middle"
+        verticalAnchor="end"
+        payload={{ value: "Coding" }}
+      />
+      <RadarAngleTick
+        x={90}
+        y={210}
+        cx={160}
+        cy={160}
+        textAnchor="end"
+        verticalAnchor="middle"
+        payload={{ value: "MicroservicesArchitectureAndObservability" }}
+      />
+    </svg>
+  );
+
+  const ticks = container.querySelectorAll("text.recharts-polar-angle-axis-tick-value");
+  expect(ticks).toHaveLength(2);
+
+  const shortTspans = ticks[0].querySelectorAll("tspan");
+  expect(shortTspans).toHaveLength(1);
+  expect(shortTspans[0]).toHaveTextContent("Coding");
+
+  const longWordTspans = ticks[1].querySelectorAll("tspan");
+  expect(longWordTspans.length).toBeGreaterThan(2);
+  expect(Array.from(longWordTspans).map((t) => t.textContent).join("")).toBe(
+    "MicroservicesArchitectureAndObservability"
+  );
+  expect(ticks[1].querySelector("title")).toHaveTextContent(
+    "MicroservicesArchitectureAndObservability"
+  );
+});
+
+test("RadarAngleTick wraps long category labels into tspans and preserves full label in title", () => {
+  const { container } = render(
+    <svg width={320} height={290}>
+      <RadarAngleTick
+        x={92}
+        y={210}
+        cx={160}
+        cy={160}
+        textAnchor="end"
+        verticalAnchor="middle"
+        payload={{ value: "Technical Communication" }}
+      />
+      <RadarAngleTick
+        x={160}
+        y={80}
+        cx={160}
+        cy={160}
+        textAnchor="middle"
+        verticalAnchor="end"
+        payload={{ value: "Data Interpretation & Business Insights" }}
+      />
+    </svg>
+  );
+
+  const ticks = container.querySelectorAll("text.recharts-polar-angle-axis-tick-value");
+  expect(ticks).toHaveLength(2);
+
+  const sideTspans = ticks[0].querySelectorAll("tspan");
+  expect(sideTspans.length).toBeGreaterThan(1);
+  expect(ticks[0].querySelector("title")).toHaveTextContent("Technical Communication");
+
+  const topTspans = ticks[1].querySelectorAll("tspan");
+  expect(topTspans.length).toBeGreaterThan(1);
+  expect(ticks[1].querySelector("title")).toHaveTextContent("Data Interpretation & Business Insights");
+  // Top vertex tick stacks lines upward so the last line stays above the polygon.
+  expect(Number(topTspans[0].getAttribute("dy"))).toBeLessThan(0);
+});
+
+test("given long rubric category names, renders responsive radar chart and full accessible names", async () => {
+  vi.mocked(getFeedback).mockResolvedValue({
+    sessionId: "s1",
+    status: "ready",
+    summary: "Strong engineering fundamentals.",
+    scores: [
+      { category: "Problem Solving & Algorithms", score: 4, comment: "Good", strengths: [], improvements: [], quote: "" },
+      { category: "Software Design & Architecture", score: 4, comment: "Solid", strengths: [], improvements: [], quote: "" },
+      { category: "Technical Communication", score: 3, comment: "Clear", strengths: [], improvements: [], quote: "" },
+    ],
+  });
+
+  renderResults();
+
+  const chartImg = await screen.findByRole("img", {
+    name: "Radar chart showing rubric scores on a 1 to 5 scale",
+  });
+  expect(chartImg).toBeInTheDocument();
+  expect(chartImg).not.toHaveClass("max-w-[340px]");
+
+  expect(screen.getByText("Problem Solving & Algorithms", { selector: "td" })).toBeInTheDocument();
+  expect(screen.getByText("Software Design & Architecture", { selector: "td" })).toBeInTheDocument();
+  expect(screen.getByText("Technical Communication", { selector: "td" })).toBeInTheDocument();
 });
