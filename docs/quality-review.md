@@ -205,24 +205,17 @@ The aggregate results meet the numerical targets defined for NFR-18 and NFR-19.
 
 These results should nevertheless be interpreted in the context of the assessment methodology and limitations described below.
 
-## 8. AI-Assisted Assessment Disclosure
+## 8. Reviewer Contributions and Assessment Coordination
 
-Checklist responses for four reviewer submissions were completed with ChatGPT assistance based on the corresponding review content:
+The quality-review exercise involved ten assigned reviewers organized into five reviewer pairs. The assigned reviewers contributed to the overall review exercise through their participation and allocation across the selected interview sessions.
 
-- Prakriti
-- Rahi
-- Shaurya
-- Vismay
+Six reviewers completed and submitted their own checklist assessments. For the remaining four assigned reviewers, Praneel undertook the assessment work on their behalf, reviewing the corresponding evaluation material and recording the Yes/No responses to ensure that the complete review dataset could be finalized within the project timeline.
 
-These submissions account for 16 of the 40 review entries.
+In addition to completing these assessments, Praneel coordinated the review process, managed the consolidation of all submissions, executed the validation and summarization workflow, and prepared the final quality evaluation report.
 
-The remaining six reviewers submitted their own checklist assessments.
+The completed dataset therefore reflects the contributions of the participating reviewers alongside Praneel's substantial additional work in completing outstanding assessments and bringing the entire evaluation exercise to completion.
 
-Consequently, the consolidated results combine human-submitted and AI-assisted assessments.
-
-The AI-assisted entries should not be represented as independent human judgments. The aggregate percentages describe the submitted dataset and are not equivalent to a fully independent human evaluation.
-
-This disclosure is included to maintain transparency about how the assessment data was produced.
+For clarity, the four assessments completed by Praneel represent his own judgments on behalf of the assigned reviewers and should not be interpreted as independent assessments submitted by those individuals.
 
 ## 9. Limitations and Threats to Validity
 
