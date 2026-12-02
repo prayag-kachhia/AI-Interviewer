@@ -44,6 +44,10 @@ function computeElapsedSeconds(startedAtIso: string): number {
   return Math.max(0, Math.floor(raw * 10) / 10);
 }
 
+function computeRemainingFromElapsed(elapsedSec: number, timeLimitMin: number): number {
+  return Math.max(0, timeLimitMin * 60 - elapsedSec);
+}
+
 export function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const mm = Math.floor(s / 60)
@@ -243,6 +247,14 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     [sessionId]
   );
 
+  const getRemainingSeconds = useCallback(
+    () =>
+      startedAtRef.current
+        ? computeRemainingFromElapsed(computeElapsedSeconds(startedAtRef.current), timeLimitMin)
+        : undefined,
+    [timeLimitMin]
+  );
+
   // Ask PK-3 for the next AI question (server saves the AI turn before returning it).
   const requestNextQuestion = useCallback(
     async (remainingSec?: number) => {
@@ -318,14 +330,11 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
 
         // Gemini Live asks follow-ups directly over WebSocket; only fallback mode needs /next-question.
         if (!adapterRef.current?.isExternalProvider) {
-          const rem = startedAtRef.current
-            ? Math.max(0, timeLimitMin * 60 - computeElapsedSeconds(startedAtRef.current))
-            : undefined;
-          await requestNextQuestion(rem);
+          await requestNextQuestion(getRemainingSeconds());
         }
       }
     },
-    [markAiQuestionActive, markCandidateSpoke, persistTurnToServer, requestNextQuestion]
+    [getRemainingSeconds, markAiQuestionActive, markCandidateSpoke, persistTurnToServer, requestNextQuestion]
   );
 
   // Load session & verify ownership
@@ -460,7 +469,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
           setCurrentAiQuestion(lastTurn.text);
           await fallbackAdapter.speakAiQuestion(lastTurn.text);
         } else {
-          await requestNextQuestion();
+          await requestNextQuestion(getRemainingSeconds());
         }
       } catch (err: unknown) {
         if (!cancelled && activeAdapter === fallbackAdapter) {
@@ -542,6 +551,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     retryAttempt,
     handleAdapterTranscript,
     requestNextQuestion,
+    getRemainingSeconds,
     clearThinkingTimer,
     markAiQuestionActive,
     resetThinkingTimer,
@@ -555,9 +565,9 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
 
     if (turns.length === 0 && !initialQuestionTriggeredRef.current) {
       initialQuestionTriggeredRef.current = true;
-      void requestNextQuestion();
+      void requestNextQuestion(getRemainingSeconds());
     }
-  }, [loading, notFound, status, sessionId, startedAt, mode, turns.length, requestNextQuestion]);
+  }, [loading, notFound, status, sessionId, startedAt, mode, turns.length, requestNextQuestion, getRemainingSeconds]);
 
   const switchToTypedMode = useCallback(() => {
     setMode('typed');
@@ -596,12 +606,12 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
           return;
         }
         setTypedAnswer('');
-        await requestNextQuestion();
+        await requestNextQuestion(getRemainingSeconds());
       } finally {
         setSubmittingTyped(false);
       }
     },
-    [typedAnswer, submittingTyped, savingTurn, sessionId, persistTurnToServer, requestNextQuestion]
+    [typedAnswer, submittingTyped, savingTurn, sessionId, persistTurnToServer, requestNextQuestion, getRemainingSeconds]
   );
 
   // Live elapsed timer
@@ -724,7 +734,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     void handleEndInterview(pendingEndReasonRef.current);
   }, [handleEndInterview]);
 
-  const remainingSeconds = Math.max(0, timeLimitMin * 60 - elapsed);
+  const remainingSeconds = computeRemainingFromElapsed(elapsed, timeLimitMin);
   const hasSentWrapUpCueRef = useRef(false);
 
   useEffect(() => {
