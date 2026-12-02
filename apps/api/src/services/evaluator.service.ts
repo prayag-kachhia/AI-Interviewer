@@ -293,13 +293,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+export class NoCandidateAnswersError extends Error {
+  constructor(message: string = 'The transcript has no candidate answers to evaluate') {
+    super(message);
+    this.name = 'NoCandidateAnswersError';
+  }
+}
+
 export async function evaluateTranscript(
   input: EvaluationInput,
   options: EvaluatorOptions = {}
 ): Promise<Evaluation> {
   const candidateTurns = input.turns.filter((t) => t.speaker === 'CANDIDATE' && t.text.trim());
   if (candidateTurns.length === 0) {
-    throw new Error('The transcript has no candidate answers to evaluate');
+    throw new NoCandidateAnswersError();
   }
 
   const timeoutMs = options.timeoutMs ?? EVALUATION_TIMEOUT_MS;
