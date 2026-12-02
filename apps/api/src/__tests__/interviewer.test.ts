@@ -1,12 +1,25 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import prisma from '../db';
 import {
   generateNextQuestion,
+  getInterviewerModel,
   InterviewerTimeoutError,
 } from '../services/interviewer.service';
 import { SessionEndedError } from '../services/session.service';
 import { NotFoundError } from '../errors';
 import { recordNextQuestionUsage } from '../services/feedback.service';
+
+const mockGenerateContent = vi.fn();
+
+vi.mock('@google/genai', () => ({
+  GoogleGenAI: vi.fn().mockImplementation(function (this: any) {
+    return {
+      models: {
+        generateContent: mockGenerateContent,
+      },
+    };
+  }),
+}));
 
 vi.mock('../services/feedback.service', () => ({
   recordNextQuestionUsage: vi.fn().mockResolvedValue(undefined),
@@ -164,5 +177,73 @@ describe('interviewer.service', () => {
       expect.stringContaining('Failed to record next-question token usage')
     );
     warnSpy.mockRestore();
+  });
+
+  describe('model selection (FX-17)', () => {
+    const originalEnv = { ...process.env };
+
+    afterEach(() => {
+      process.env = { ...originalEnv };
+    });
+
+    it('prefers GEMINI_INTERVIEWER_MODEL over GEMINI_EVAL_MODEL and default', () => {
+      expect(
+        getInterviewerModel({
+          GEMINI_INTERVIEWER_MODEL: 'gemini-3.8-pro',
+          GEMINI_EVAL_MODEL: 'gemini-3.8-flash',
+        })
+      ).toBe('gemini-3.8-pro');
+    });
+
+    it('falls back to GEMINI_EVAL_MODEL when GEMINI_INTERVIEWER_MODEL is unset or blank', () => {
+      expect(
+        getInterviewerModel({
+          GEMINI_INTERVIEWER_MODEL: '   ',
+          GEMINI_EVAL_MODEL: 'gemini-3.5-flash',
+        })
+      ).toBe('gemini-3.5-flash');
+      expect(getInterviewerModel({ GEMINI_EVAL_MODEL: 'gemini-3.5-flash' })).toBe('gemini-3.5-flash');
+    });
+
+    it('falls back to gemini-3.8-flash when neither env var is set', () => {
+      expect(getInterviewerModel({})).toBe('gemini-3.8-flash');
+    });
+
+    it('passes GEMINI_INTERVIEWER_MODEL to GoogleGenAI.models.generateContent when calling Gemini', async () => {
+      process.env.GEMINI_API_KEY = 'test-key';
+      process.env.GEMINI_INTERVIEWER_MODEL = 'gemini-custom-interviewer';
+      process.env.GEMINI_EVAL_MODEL = 'gemini-eval-other';
+
+      mockGenerateContent.mockResolvedValueOnce({
+        text: 'How do you index a composite key in Postgres?',
+      });
+
+      const turn = await generateNextQuestion(LIVE_SESSION.id, USER_ID);
+
+      expect(mockGenerateContent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: 'gemini-custom-interviewer',
+        })
+      );
+      expect(turn.text).toBe('How do you index a composite key in Postgres?');
+    });
+
+    it('passes GEMINI_EVAL_MODEL fallback to GoogleGenAI.models.generateContent when GEMINI_INTERVIEWER_MODEL is unset', async () => {
+      process.env.GEMINI_API_KEY = 'test-key';
+      delete process.env.GEMINI_INTERVIEWER_MODEL;
+      process.env.GEMINI_EVAL_MODEL = 'gemini-eval-fallback';
+
+      mockGenerateContent.mockResolvedValueOnce({
+        text: 'What causes lock contention in Postgres?',
+      });
+
+      await generateNextQuestion(LIVE_SESSION.id, USER_ID);
+
+      expect(mockGenerateContent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: 'gemini-eval-fallback',
+        })
+      );
+    });
   });
 });

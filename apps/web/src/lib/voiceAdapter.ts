@@ -71,6 +71,11 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
   private accumulatedTranscript = '';
   private interimTranscript = '';
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private speechFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private speechFallbackStartedAt = 0;
+  private speechFallbackRemainingMs = 0;
+  private onSpeechFallbackComplete: (() => void) | null = null;
+  private resumeWaiters: Array<() => void> = [];
 
   constructor() {
     const SpeechRecognitionCtor =
@@ -176,12 +181,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
           });
 
           // Reset pause timer (auto-finalize turn after 5s of silence while still listening; Done button submits sooner).
-          this.clearSilenceTimer();
-          this.silenceTimer = setTimeout(() => {
-            if (this.isListeningActive && (this.accumulatedTranscript || this.interimTranscript)) {
-              this.finishCandidateTurn();
-            }
-          }, SILENCE_AUTO_SUBMIT_MS);
+          this.scheduleSilenceSubmit();
         }
       };
 
@@ -231,8 +231,24 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
       return;
     }
 
+    if (this.isPaused) {
+      await this.waitUntilResumed();
+      if (this.isDisconnected || !this.isAiSpeaking) {
+        this.isAiSpeaking = false;
+        return;
+      }
+    }
+
     if (canSpeak) {
       await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          this.clearSpeechFallback();
+          resolve();
+        };
+
         try {
           window.speechSynthesis.cancel();
           const utterance = new SpeechSynthesisUtterance(text);
@@ -242,22 +258,17 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
           // Estimate realistic fallback duration in case browser TTS voices don't fire onend
           const wordCount = text.split(/\s+/).length;
           const fallbackMs = Math.min(12000, Math.max(2200, wordCount * 320));
-          const timer = setTimeout(() => {
-            resolve();
-          }, fallbackMs);
+          this.startSpeechFallback(fallbackMs, () => {
+            window.speechSynthesis.cancel?.();
+            finish();
+          });
 
-          utterance.onend = () => {
-            clearTimeout(timer);
-            resolve();
-          };
-          utterance.onerror = () => {
-            clearTimeout(timer);
-            resolve();
-          };
+          utterance.onend = finish;
+          utterance.onerror = finish;
 
           window.speechSynthesis.speak(utterance);
         } catch {
-          resolve();
+          finish();
         }
       });
     } else {
@@ -275,17 +286,20 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
     }
   }
 
-  async startListening(): Promise<void> {
+  async startListening(preservePartial = false): Promise<void> {
     if (this.isDisconnected || this.isPaused) return;
 
     if (this.isAiSpeaking) {
+      this.clearSpeechFallback();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
       this.isAiSpeaking = false;
     }
 
-    this.clearPartialTranscript(true);
+    if (!preservePartial) {
+      this.clearPartialTranscript(true);
+    }
     this.isListeningActive = true;
 
     if (!this.isMuted && !this.isPaused && this.recognition) {
@@ -296,7 +310,13 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
       }
     }
 
-    this.callbacks?.onStateChange('LISTENING');
+    const hasPartial = Boolean(this.accumulatedTranscript || this.interimTranscript);
+    if (preservePartial && hasPartial) {
+      this.scheduleSilenceSubmit();
+      this.callbacks?.onStateChange('CANDIDATE_SPEAKING');
+    } else {
+      this.callbacks?.onStateChange('LISTENING');
+    }
   }
 
   finishCandidateTurn(): void {
@@ -321,13 +341,14 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
     this.updateMicTrackState();
 
     if (muted) {
+      this.clearSilenceTimer();
       this.stopRecognitionInternal();
       this.callbacks?.onAudioLevel?.(0);
       if (!this.isAiSpeaking) {
         this.callbacks?.onStateChange('IDLE');
       }
     } else if (!this.isPaused && !this.isAiSpeaking && !this.isDisconnected) {
-      void this.startListening();
+      void this.startListening(true);
     }
   }
 
@@ -340,16 +361,23 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
       this.clearSilenceTimer();
       this.stopRecognitionInternal();
       this.callbacks?.onAudioLevel?.(0);
-      if (this.isAiSpeaking && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.pause?.();
-      } else if (!this.isAiSpeaking) {
+      if (this.isAiSpeaking) {
+        this.pauseSpeechFallback();
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.pause?.();
+        }
+      } else {
         this.callbacks?.onStateChange('IDLE');
       }
     } else {
-      if (this.isAiSpeaking && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.resume?.();
-      } else if (!this.isMuted && !this.isAiSpeaking) {
-        void this.startListening();
+      this.flushResumeWaiters();
+      if (this.isAiSpeaking) {
+        this.resumeSpeechFallback();
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.resume?.();
+        }
+      } else if (!this.isMuted) {
+        void this.startListening(true);
       }
     }
   }
@@ -368,6 +396,9 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
 
   disconnect(): void {
     this.isDisconnected = true;
+    this.isAiSpeaking = false;
+    this.clearSpeechFallback();
+    this.flushResumeWaiters();
     this.clearPartialTranscript(false);
     this.stopRecognitionInternal();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -385,6 +416,68 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
       void this.audioContext.close().catch(() => {});
       this.audioContext = null;
     }
+  }
+
+  private scheduleSilenceSubmit(): void {
+    this.clearSilenceTimer();
+    this.silenceTimer = setTimeout(() => {
+      if (this.isListeningActive && (this.accumulatedTranscript || this.interimTranscript)) {
+        this.finishCandidateTurn();
+      }
+    }, SILENCE_AUTO_SUBMIT_MS);
+  }
+
+  private waitUntilResumed(): Promise<void> {
+    if (!this.isPaused || this.isDisconnected) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.resumeWaiters.push(resolve);
+    });
+  }
+
+  private flushResumeWaiters(): void {
+    const waiters = this.resumeWaiters;
+    this.resumeWaiters = [];
+    waiters.forEach((resolve) => resolve());
+  }
+
+  private startSpeechFallback(ms: number, onComplete: () => void): void {
+    this.clearSpeechFallback();
+    this.speechFallbackRemainingMs = ms;
+    this.onSpeechFallbackComplete = onComplete;
+    this.armSpeechFallbackTimer();
+  }
+
+  private armSpeechFallbackTimer(): void {
+    if (!this.onSpeechFallbackComplete || this.speechFallbackTimer !== null) return;
+    this.speechFallbackStartedAt = Date.now();
+    this.speechFallbackTimer = setTimeout(() => {
+      const cb = this.onSpeechFallbackComplete;
+      this.clearSpeechFallback();
+      cb?.();
+    }, Math.max(0, this.speechFallbackRemainingMs));
+  }
+
+  private pauseSpeechFallback(): void {
+    if (this.speechFallbackTimer === null) return;
+    clearTimeout(this.speechFallbackTimer);
+    this.speechFallbackTimer = null;
+    const elapsed = Math.max(0, Date.now() - this.speechFallbackStartedAt);
+    this.speechFallbackRemainingMs = Math.max(100, this.speechFallbackRemainingMs - elapsed);
+  }
+
+  private resumeSpeechFallback(): void {
+    if (!this.onSpeechFallbackComplete || this.speechFallbackTimer !== null) return;
+    this.armSpeechFallbackTimer();
+  }
+
+  private clearSpeechFallback(): void {
+    if (this.speechFallbackTimer !== null) {
+      clearTimeout(this.speechFallbackTimer);
+      this.speechFallbackTimer = null;
+    }
+    this.speechFallbackStartedAt = 0;
+    this.speechFallbackRemainingMs = 0;
+    this.onSpeechFallbackComplete = null;
   }
 
   private clearSilenceTimer(): void {

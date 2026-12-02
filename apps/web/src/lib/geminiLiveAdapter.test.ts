@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { GeminiLiveVoiceAdapter } from './geminiLiveAdapter';
+import { GeminiLiveVoiceAdapter, pcm16Rms, SPEECH_RMS_THRESHOLD } from './geminiLiveAdapter';
 import { setPreferredMicId } from './audio';
 import { getVoiceToken } from './api';
 import type { VoiceAdapterCallbacks } from './voiceAdapter';
@@ -617,17 +617,36 @@ describe('GeminiLiveVoiceAdapter (VI-1, #130)', () => {
     });
   });
 
-  describe('interviewer response latency measurement (VI-7, #146, NFR-01)', () => {
-    it('times from end of candidate turn to first AI audio chunk and passes latencyMs to final turn', async () => {
+  describe('interviewer response latency measurement (FX-6, VI-7, #334, NFR-01)', () => {
+    const makePcmFrame = (amplitude: number) => new Int16Array([amplitude, -amplitude, amplitude, -amplitude]).buffer;
+
+    it('computes normalized RMS for empty, silent, and speech PCM16 frames', () => {
+      expect(pcm16Rms(new ArrayBuffer(0))).toBe(0);
+      expect(pcm16Rms(makePcmFrame(0))).toBe(0);
+      expect(pcm16Rms(makePcmFrame(200))).toBeLessThan(SPEECH_RMS_THRESHOLD);
+      expect(pcm16Rms(makePcmFrame(4000))).toBeGreaterThanOrEqual(SPEECH_RMS_THRESHOLD);
+    });
+
+    it('times from last mic speech frame to first AI audio chunk even when silence and late inputTranscription follow', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(10000);
       const { callbacks, ws } = await connectReady();
-      const nowSpy = vi.spyOn(Date, 'now');
+      const workletNode = MockAudioWorkletNode.instances[0];
+      expect(workletNode).toBeDefined();
 
       // Candidate finishes speaking at t = 10000
-      nowSpy.mockReturnValue(10000);
+      workletNode.port.onmessage?.({ data: makePcmFrame(4000) } as MessageEvent<ArrayBuffer>);
+
+      // Trailing silent / ambient frames while VAD waits must not reset the timer
+      vi.setSystemTime(11000);
+      workletNode.port.onmessage?.({ data: makePcmFrame(150) } as MessageEvent<ArrayBuffer>);
+
+      // Late inputTranscription arrives at t = 12300 (2300ms after speech ended)
+      vi.setSystemTime(12300);
       ws.simulateMessage({ serverContent: { inputTranscription: { text: 'I built a distributed cache.' } } });
 
-      // AI starts responding at t = 11450 (1450ms latency) with audio chunk
-      nowSpy.mockReturnValue(11450);
+      // AI starts responding at t = 12450 -> true latency is 12450 - 10000 = 2450ms (not 150ms)
+      vi.setSystemTime(12450);
       ws.simulateMessage({
         serverContent: {
           modelTurn: {
@@ -637,7 +656,6 @@ describe('GeminiLiveVoiceAdapter (VI-1, #130)', () => {
         },
       });
 
-      // AI completes turn
       ws.simulateMessage({ serverContent: { turnComplete: true } });
 
       const finals = vi
@@ -655,16 +673,116 @@ describe('GeminiLiveVoiceAdapter (VI-1, #130)', () => {
           speaker: 'AI',
           text: 'How did you handle invalidation?',
           isFinal: true,
-          latencyMs: 1450,
+          latencyMs: 2450,
         },
       ]);
-
-      nowSpy.mockRestore();
     });
 
-    it('leaves latencyMs null for the initial AI greeting since no candidate turn preceded it', async () => {
+    it('updates speech-end timestamp when candidate resumes speaking after a mid-answer pause', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(10000);
       const { callbacks, ws } = await connectReady();
+      const workletNode = MockAudioWorkletNode.instances[0];
 
+      // First part of answer at t = 10000
+      workletNode.port.onmessage?.({ data: makePcmFrame(4000) } as MessageEvent<ArrayBuffer>);
+
+      // 1.5s thinking pause (silent frames)
+      vi.setSystemTime(11500);
+      workletNode.port.onmessage?.({ data: makePcmFrame(0) } as MessageEvent<ArrayBuffer>);
+
+      // Resumes speaking and finishes at t = 13000
+      vi.setSystemTime(13000);
+      workletNode.port.onmessage?.({ data: makePcmFrame(4000) } as MessageEvent<ArrayBuffer>);
+
+      // AI replies at t = 15100 -> 15100 - 13000 = 2100ms
+      vi.setSystemTime(15100);
+      ws.simulateMessage({
+        serverContent: {
+          modelTurn: { parts: [{ inlineData: { data: 'AAA=' } }] },
+          outputTranscription: { text: 'Got it, tell me more.' },
+          turnComplete: true,
+        },
+      });
+
+      const finals = vi
+        .mocked(callbacks.onTranscript)
+        .mock.calls.map(([evt]) => evt)
+        .filter((evt) => evt.isFinal);
+
+      expect(finals).toEqual([
+        {
+          speaker: 'AI',
+          text: 'Got it, tell me more.',
+          isFinal: true,
+          latencyMs: 2100,
+        },
+      ]);
+    });
+
+    it('ignores speaker bleed while AI is speaking or draining playback, and clears timer on sendText', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(10000);
+      const { adapter, callbacks, ws } = await connectReady();
+      const workletNode = MockAudioWorkletNode.instances[0];
+
+      // AI starts speaking Q1
+      ws.simulateMessage({
+        serverContent: {
+          outputTranscription: { text: 'First question?' },
+          modelTurn: { parts: [{ inlineData: { data: 'AAA=' } }] },
+        },
+      });
+
+      // Simulated speaker bleed during AI turn and while playback is draining
+      vi.setSystemTime(11000);
+      workletNode.port.onmessage?.({ data: makePcmFrame(4000) } as MessageEvent<ArrayBuffer>);
+      ws.simulateMessage({ serverContent: { turnComplete: true } });
+
+      vi.setSystemTime(12000);
+      workletNode.port.onmessage?.({ data: makePcmFrame(4000) } as MessageEvent<ArrayBuffer>);
+
+      // Playback finishes draining at t = 13000
+      vi.setSystemTime(13000);
+      mockPlaybackQueue.drain();
+
+      // Candidate speaks at t = 14000, then silent prompt sendText resets timer at t = 15000
+      vi.setSystemTime(14000);
+      workletNode.port.onmessage?.({ data: makePcmFrame(4000) } as MessageEvent<ArrayBuffer>);
+      vi.setSystemTime(15000);
+      adapter.sendText('[the candidate is thinking; offer brief encouragement]');
+
+      vi.setSystemTime(16500);
+      ws.simulateMessage({
+        serverContent: {
+          modelTurn: { parts: [{ inlineData: { data: 'AAA=' } }] },
+          outputTranscription: { text: 'Take your time.' },
+          turnComplete: true,
+        },
+      });
+
+      const finals = vi
+        .mocked(callbacks.onTranscript)
+        .mock.calls.map(([evt]) => evt)
+        .filter((evt) => evt.isFinal);
+
+      expect(finals).toEqual([
+        { speaker: 'AI', text: 'First question?', isFinal: true },
+        { speaker: 'AI', text: 'Take your time.', isFinal: true },
+      ]);
+    });
+
+    it('leaves latencyMs null when only silent frames or inputTranscription arrived without speech', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(10000);
+      const { callbacks, ws } = await connectReady();
+      const workletNode = MockAudioWorkletNode.instances[0];
+
+      workletNode.port.onmessage?.({ data: makePcmFrame(50) } as MessageEvent<ArrayBuffer>);
+      vi.setSystemTime(10500);
+      ws.simulateMessage({ serverContent: { inputTranscription: { text: 'Hello.' } } });
+
+      vi.setSystemTime(10650);
       ws.simulateMessage({
         serverContent: {
           modelTurn: { parts: [{ inlineData: { data: 'AAA=' } }] },
@@ -679,6 +797,7 @@ describe('GeminiLiveVoiceAdapter (VI-1, #130)', () => {
         .filter((evt) => evt.isFinal);
 
       expect(finals).toEqual([
+        { speaker: 'CANDIDATE', text: 'Hello.', isFinal: true },
         {
           speaker: 'AI',
           text: 'Hello! I am your AI interviewer.',

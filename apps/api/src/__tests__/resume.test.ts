@@ -3,7 +3,7 @@ import request from 'supertest';
 import app from '../server';
 import prisma from '../db';
 import { analyzeResumeWithAI } from '../services/gemini.service';
-import { extractTextFromPdfBuffer } from '../services/pdf.service';
+import { extractTextFromPdfBuffer, InvalidPdfError } from '../services/pdf.service';
 import { isResumeHeuristically, hasContactInfo, hasResumeSection } from '../services/heuristic.service';
 
 const mockGenerateContent = vi.fn();
@@ -20,11 +20,15 @@ vi.mock('@google/genai', () => {
   };
 });
 
-vi.mock('../services/pdf.service', () => ({
-  extractTextFromPdfBuffer: vi.fn().mockResolvedValue(
-    'John Doe\njohn.doe@example.com\n+1 (555) 123-4567\nSkills:\nTypeScript, React, Node.js\nExperience:\nSoftware Engineer at Tech Corp'
-  ),
-}));
+vi.mock('../services/pdf.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/pdf.service')>();
+  return {
+    ...actual,
+    extractTextFromPdfBuffer: vi.fn().mockResolvedValue(
+      'John Doe\njohn.doe@example.com\n+1 (555) 123-4567\nSkills:\nTypeScript, React, Node.js\nExperience:\nSoftware Engineer at Tech Corp'
+    ),
+  };
+});
 
 vi.mock('@supabase/supabase-js', () => {
   const getUserMock = vi.fn();
@@ -347,6 +351,55 @@ describe('Resume Analysis, Fallback, and Non-Resume Validation (JR-11 / Issue #2
         expect(res.status).toBe(400);
         expect(res.body.success).toBe(false);
         expect(res.body.message).toBe("This doesn't look like a resume. Please upload your CV as a PDF.");
+        expect(prisma.resume.create).not.toHaveBeenCalled();
+      });
+
+      it('returns 400 when a non-PDF file is renamed to .pdf even with application/pdf mimetype (FX-8)', async () => {
+        const res = await request(app)
+          .post('/api/resume/analyze')
+          .set('Authorization', 'Bearer valid-token')
+          .attach('resume', Buffer.from('not a pdf at all'), {
+            filename: 'renamed-image.pdf',
+            contentType: 'application/pdf',
+          });
+
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          success: false,
+          message: 'Only PDF files are supported',
+        });
+        expect(extractTextFromPdfBuffer).not.toHaveBeenCalled();
+        expect(prisma.resume.create).not.toHaveBeenCalled();
+      });
+
+      it('returns 400 when PDF parsing fails on a broken PDF instead of 500 (FX-8)', async () => {
+        vi.mocked(extractTextFromPdfBuffer).mockRejectedValueOnce(new InvalidPdfError());
+
+        const res = await request(app)
+          .post('/api/resume/analyze')
+          .set('Authorization', 'Bearer valid-token')
+          .attach('resume', Buffer.from('%PDF-1.4 corrupted content'), 'broken.pdf');
+
+        expect(res.status).toBe(400);
+        expect(res.body.success).toBe(false);
+        expect(res.body.message).toMatch(/Could not read this PDF file/i);
+        expect(prisma.resume.create).not.toHaveBeenCalled();
+      });
+
+      it('returns 413 with a JSON message when uploaded file exceeds 5 MB (FX-8)', async () => {
+        const oversized = Buffer.alloc(5 * 1024 * 1024 + 1, 0x20);
+        oversized.write('%PDF-1.4', 0, 'ascii');
+
+        const res = await request(app)
+          .post('/api/resume/analyze')
+          .set('Authorization', 'Bearer valid-token')
+          .attach('resume', oversized, 'huge.pdf');
+
+        expect(res.status).toBe(413);
+        expect(res.body).toEqual({
+          success: false,
+          message: 'File too large. Maximum allowed size is 5 MB.',
+        });
         expect(prisma.resume.create).not.toHaveBeenCalled();
       });
     });
