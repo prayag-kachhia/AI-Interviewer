@@ -78,12 +78,14 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
   const [connectionFailed, setConnectionFailed] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const [retryAttempt, setRetryAttempt] = useState(0);
+  const [isTabPaused, setIsTabPaused] = useState(false);
 
   const adapterRef = useRef<VoiceSessionAdapter | null>(null);
   const turnsRef = useRef<TurnData[]>([]);
   const startedAtRef = useRef<string | null>(null);
   const statusRef = useRef<SessionStatus>('LIVE');
   const isMutedRef = useRef(false);
+  const isTabPausedRef = useRef(false);
   const voiceStateRef = useRef<InterviewVoiceState>('IDLE');
   const hasAiSpokenRef = useRef(false);
   const hasPromptedThinkingRef = useRef(false);
@@ -115,6 +117,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
       !endingRef.current &&
       Boolean(adapter?.isExternalProvider) &&
       !isMutedRef.current &&
+      !isTabPausedRef.current &&
       voiceStateRef.current === 'LISTENING' &&
       hasAiSpokenRef.current &&
       !hasPromptedThinkingRef.current
@@ -397,6 +400,9 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
         if (isMutedRef.current) {
           fallbackAdapter.setMuted(true);
         }
+        if (isTabPausedRef.current) {
+          fallbackAdapter.setPaused(true);
+        }
 
         if (!fallbackAdapter.isSpeechRecognitionSupported) {
           setShowAccessibilityFallback(true);
@@ -466,6 +472,9 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
             }
           },
         });
+        if (!cancelled && activeAdapter === liveAdapter && isTabPausedRef.current) {
+          liveAdapter.setPaused(true);
+        }
       } catch (err: unknown) {
         if (!cancelled && activeAdapter === liveAdapter) {
           await startFallback(getErrorMessage(err, 'Live connection failed'));
@@ -496,6 +505,36 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     resetThinkingTimer,
     updateVoiceState,
   ]);
+
+  // Pause microphone streaming and AI playback while tab is hidden (FX-2, #330).
+  useEffect(() => {
+    if (loading || notFound || status !== 'LIVE' || mode !== 'voice' || !startedAt) {
+      isTabPausedRef.current = false;
+      setIsTabPaused(false);
+      return;
+    }
+
+    const syncVisibilityPause = () => {
+      const hidden = document.visibilityState === 'hidden';
+      isTabPausedRef.current = hidden;
+      setIsTabPaused(hidden);
+      adapterRef.current?.setPaused?.(hidden);
+      if (hidden) {
+        clearThinkingTimer();
+        setAudioLevel(0);
+      } else {
+        resetThinkingTimer();
+      }
+    };
+
+    syncVisibilityPause();
+    document.addEventListener('visibilitychange', syncVisibilityPause);
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibilityPause);
+      isTabPausedRef.current = false;
+      setIsTabPaused(false);
+    };
+  }, [loading, notFound, status, mode, startedAt, clearThinkingTimer, resetThinkingTimer]);
 
   // In typed mode, trigger the opening interview question if turns are empty (PK-4, #156).
   useEffect(() => {
@@ -673,7 +712,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
 
   const isAiSpeaking = voiceState === 'AI_SPEAKING';
   const isCandidateSpeaking = voiceState === 'CANDIDATE_SPEAKING' || Boolean(liveCandidateSpeech);
-  const isListening = voiceState === 'LISTENING' && !isCandidateSpeaking && !isMuted;
+  const isListening = voiceState === 'LISTENING' && !isCandidateSpeaking && !isMuted && !isTabPaused;
   const isReconnecting = voiceState === 'RECONNECTING';
 
   return {
@@ -703,6 +742,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     isCandidateSpeaking,
     isListening,
     isReconnecting,
+    isTabPaused,
     isMuted,
     audioLevel,
     liveCandidateSpeech,

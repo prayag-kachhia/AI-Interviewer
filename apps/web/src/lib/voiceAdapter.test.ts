@@ -350,4 +350,27 @@ describe('BrowserWebSpeechVoiceAdapter', () => {
       audio: true,
     });
   });
+
+  it('pauses mic track and recognition when paused and restores on resume unless muted (FX-2, #330)', async () => {
+    const adapter = new BrowserWebSpeechVoiceAdapter();
+    const callbacks = makeCallbacks();
+    await adapter.connect('s-pause', callbacks);
+    await adapter.speakAiQuestion('Tell me about yourself.');
+
+    const recognition = MockSpeechRecognition.instances[0];
+    expect(micTrack.enabled).toBe(true);
+
+    adapter.setPaused(true);
+    expect(micTrack.enabled).toBe(false);
+    expect(recognition.stop).toHaveBeenCalled();
+
+    adapter.setPaused(false);
+    expect(micTrack.enabled).toBe(true);
+    expect(recognition.start).toHaveBeenCalledTimes(2);
+
+    adapter.setMuted(true);
+    adapter.setPaused(true);
+    adapter.setPaused(false);
+    expect(micTrack.enabled).toBe(false);
+  });
 });

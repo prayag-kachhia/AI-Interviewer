@@ -53,6 +53,8 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
   private animationFrameId: number | null = null;
 
   private isMuted = false;
+  private isPaused = false;
+  private suspendedOutOnPause = false;
   private isDeliberateClose = false;
   private isSessionClosed = false;
   private turnCompletePendingPlayback = false;
@@ -67,6 +69,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
     this.cleanupAudioAndSocket();
     this.sessionId = sessionId;
     this.callbacks = callbacks;
+    this.isPaused = false;
     this.isDeliberateClose = false;
     this.isSessionClosed = false;
     this.reconnectAttempts = 0;
@@ -129,7 +132,12 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
         }
       });
       this.playbackQueue = playbackQueue;
-      if (audioOutCtx.state === 'suspended') {
+      if (this.isPaused) {
+        if (audioOutCtx.state === 'running') {
+          this.suspendedOutOnPause = true;
+          void Promise.resolve(audioOutCtx.suspend?.()).catch(() => {});
+        }
+      } else if (audioOutCtx.state === 'suspended') {
         await audioOutCtx.resume();
         if (this.abandoned()) return;
       }
@@ -163,6 +171,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
         }
       }
       this.micStream = micStream;
+      this.updateMicTrackState();
       if (this.abandoned()) return;
 
       const ws = new WebSocket(`${LIVE_URL}?access_token=${token}`);
@@ -321,7 +330,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
     const workletNode = new AudioWorkletNode(audioInCtx, PCM_CAPTURE_PROCESSOR);
     this.workletNode = workletNode;
     workletNode.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-      if (this.isMuted || ws.readyState !== WebSocket.OPEN) return;
+      if (this.isMuted || this.isPaused || ws.readyState !== WebSocket.OPEN) return;
       ws.send(
         JSON.stringify({
           realtimeInput: { audio: { data: base64Encode(e.data), mimeType: 'audio/pcm;rate=16000' } },
@@ -335,7 +344,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
 
     const levels = new Uint8Array(analyser.frequencyBinCount);
     const updateLevel = () => {
-      if (this.isMuted) {
+      if (this.isMuted || this.isPaused) {
         this.callbacks?.onAudioLevel?.(0);
       } else {
         analyser.getByteFrequencyData(levels);
@@ -404,9 +413,49 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
   }
 
   setMuted(muted: boolean): void {
+    const wasStreaming = !this.isMuted && !this.isPaused;
     this.isMuted = muted;
-    if (muted) {
+    this.updateMicTrackState();
+    this.notifyAudioStreamPausedIfNeeded(wasStreaming);
+    if (muted || this.isPaused) {
       this.callbacks?.onAudioLevel?.(0);
+    }
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.isPaused === paused) return;
+    const wasStreaming = !this.isMuted && !this.isPaused;
+    this.isPaused = paused;
+    this.updateMicTrackState();
+    this.notifyAudioStreamPausedIfNeeded(wasStreaming);
+
+    if (paused) {
+      this.callbacks?.onAudioLevel?.(0);
+      if (this.audioOutCtx && this.audioOutCtx.state === 'running') {
+        this.suspendedOutOnPause = true;
+        void Promise.resolve(this.audioOutCtx.suspend?.()).catch(() => {});
+      }
+    } else if (!this.isDeliberateClose) {
+      if (this.audioOutCtx && (this.audioOutCtx.state === 'suspended' || this.suspendedOutOnPause)) {
+        this.suspendedOutOnPause = false;
+        void Promise.resolve(this.audioOutCtx.resume?.()).catch(() => {});
+      }
+    }
+  }
+
+  private updateMicTrackState(): void {
+    const enabled = !this.isMuted && !this.isPaused;
+    const tracks = this.micStream?.getAudioTracks?.() ?? this.micStream?.getTracks?.() ?? [];
+    tracks.forEach((track) => {
+      track.enabled = enabled;
+    });
+  }
+
+  private notifyAudioStreamPausedIfNeeded(wasStreaming: boolean): void {
+    const isStreaming = !this.isMuted && !this.isPaused;
+    if (wasStreaming && !isStreaming && this.workletNode && this.ws?.readyState === WebSocket.OPEN) {
+      // Flush cached server VAD audio when streaming pauses so VAD behaves cleanly when audio resumes.
+      this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
     }
   }
 
@@ -417,6 +466,8 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
       this.isSessionClosed = true;
       this.accumulator?.reset();
     }
+    this.isPaused = false;
+    this.suspendedOutOnPause = false;
     this.isDeliberateClose = true;
     this.reconnectAttempts = 0;
     this.resumptionHandle = null;
@@ -464,6 +515,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
     }
 
     this.callbacks?.onAudioLevel?.(0);
+    this.suspendedOutOnPause = false;
     this.lastCandidateInputTime = null;
     this.hasRecordedAiAudioForTurn = false;
   }

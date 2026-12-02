@@ -36,6 +36,7 @@ export interface VoiceSessionAdapter {
   readonly isSpeechRecognitionSupported: boolean;
   connect(sessionId: string, callbacks: VoiceAdapterCallbacks, token?: VoiceSessionToken): Promise<void>;
   setMuted(muted: boolean): void;
+  setPaused?(paused: boolean): void;
   sendText(text: string): void;
   disconnect(): void;
 }
@@ -61,6 +62,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
   private analyser: AnalyserNode | null = null;
   private levelRafId: number | null = null;
   private isMuted = false;
+  private isPaused = false;
   private isListeningActive = false;
   private isAiSpeaking = false;
   private isDisconnected = false;
@@ -85,6 +87,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
   ): Promise<void> {
     this.callbacks = callbacks;
     this.isDisconnected = false;
+    this.isPaused = false;
     this.isListeningActive = false;
     this.isAiSpeaking = false;
     this.hasWarnedNoVoices = false;
@@ -113,6 +116,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
           }
         }
         this.mediaStream = mediaStream;
+        this.updateMicTrackState();
         const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
         if (AudioCtx) {
           this.audioContext = new AudioCtx();
@@ -142,7 +146,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
       recognition.lang = 'en-US';
 
       recognition.onresult = (event: any) => {
-        if (!this.isListeningActive || this.isMuted || this.isAiSpeaking) return;
+        if (!this.isListeningActive || this.isMuted || this.isPaused || this.isAiSpeaking) return;
 
         let finalChunk = '';
         let interimChunk = '';
@@ -202,7 +206,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
 
       recognition.onend = () => {
         // Restart recognition automatically while still in listening mode
-        if (this.isListeningActive && !this.isMuted && !this.isAiSpeaking) {
+        if (this.isListeningActive && !this.isMuted && !this.isPaused && !this.isAiSpeaking) {
           try {
             recognition.start();
           } catch {
@@ -264,7 +268,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
     if (this.isDisconnected) {
       return;
     }
-    if (!this.isMuted) {
+    if (!this.isMuted && !this.isPaused) {
       await this.startListening();
     } else {
       this.callbacks?.onStateChange('IDLE');
@@ -272,7 +276,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
   }
 
   async startListening(): Promise<void> {
-    if (this.isDisconnected) return;
+    if (this.isDisconnected || this.isPaused) return;
 
     if (this.isAiSpeaking) {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -284,7 +288,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
     this.clearPartialTranscript(true);
     this.isListeningActive = true;
 
-    if (!this.isMuted && this.recognition) {
+    if (!this.isMuted && !this.isPaused && this.recognition) {
       try {
         this.recognition.start();
       } catch {
@@ -314,20 +318,48 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
 
   setMuted(muted: boolean): void {
     this.isMuted = muted;
-    if (this.mediaStream) {
-      this.mediaStream.getAudioTracks().forEach((track) => {
-        track.enabled = !muted;
-      });
-    }
+    this.updateMicTrackState();
 
     if (muted) {
       this.stopRecognitionInternal();
+      this.callbacks?.onAudioLevel?.(0);
       if (!this.isAiSpeaking) {
         this.callbacks?.onStateChange('IDLE');
       }
-    } else if (!this.isAiSpeaking && !this.isDisconnected) {
+    } else if (!this.isPaused && !this.isAiSpeaking && !this.isDisconnected) {
       void this.startListening();
     }
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.isPaused === paused || this.isDisconnected) return;
+    this.isPaused = paused;
+    this.updateMicTrackState();
+
+    if (paused) {
+      this.clearSilenceTimer();
+      this.stopRecognitionInternal();
+      this.callbacks?.onAudioLevel?.(0);
+      if (this.isAiSpeaking && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.pause?.();
+      } else if (!this.isAiSpeaking) {
+        this.callbacks?.onStateChange('IDLE');
+      }
+    } else {
+      if (this.isAiSpeaking && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.resume?.();
+      } else if (!this.isMuted && !this.isAiSpeaking) {
+        void this.startListening();
+      }
+    }
+  }
+
+  private updateMicTrackState(): void {
+    const enabled = !this.isMuted && !this.isPaused;
+    const tracks = this.mediaStream?.getAudioTracks?.() ?? this.mediaStream?.getTracks?.() ?? [];
+    tracks.forEach((track) => {
+      track.enabled = enabled;
+    });
   }
 
   sendText(_text: string): void {
@@ -449,7 +481,7 @@ export class BrowserWebSpeechVoiceAdapter implements VoiceSessionAdapter {
         sum += dataArray[i];
       }
       const avg = sum / bufferLength;
-      const normalized = this.isMuted ? 0 : Math.min(1, avg / 95);
+      const normalized = this.isMuted || this.isPaused ? 0 : Math.min(1, avg / 95);
       this.callbacks?.onAudioLevel?.(normalized);
       this.levelRafId = requestAnimationFrame(tick);
     };
