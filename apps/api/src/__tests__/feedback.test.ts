@@ -402,6 +402,7 @@ describe('processNextJob unit tests with mocked Prisma (Issue #162)', () => {
       data: {
         status: 'pending',
         lastError: 'Evaluation timed out after 12000 ms',
+        availableAt: expect.any(Date),
         lockedBy: null,
         lockedAt: null,
       },
