@@ -8,21 +8,24 @@ in `docs/codebase-guide.md`.
 ## Layout
 
 - `apps/api`: Express 5 + Prisma 7 on Supabase Postgres, run with Bun.
-  - `src/routes/` (one file per resource: `auth`, `resume`, `sessions`, `feedback`, `insights`,
-    `me`, `admin`; URLs, input checks, HTTP statuses) → `src/services/` (logic and database) →
-    `prisma/schema.prisma` (tables).
+  - `src/routes/` (one file per resource: `auth`, `resume`, `resume-match`, `sessions`,
+    `feedback`, `insights`, `me`, `admin`; URLs, input checks, HTTP statuses) →
+    `src/services/` (logic and database) → `prisma/schema.prisma` (tables).
   - `src/middleware/auth.ts`: checks the Supabase token and sets `req.user`. `adminAuth.ts` gates
     the owner dashboard (`ADMIN_EMAILS`, 404 for everyone else).
   - `src/db.ts` is the Prisma client. `src/errors.ts` holds `AppError`, `NotFoundError` and
     `getUserResourceOr404`.
   - Gemini is called only from services: `gemini.service.ts` (resume), `interviewer.service.ts`
-    (next question), `evaluator.service.ts` (grading), `insights.service.ts` (improvement guide).
-    `briefing.service.ts` writes the interviewer's instructions for every mode, and
-    `voice-provider.service.ts` mints the Gemini Live token.
-  - `src/worker.ts`: the job worker (`session.ended`, `insights.refresh`, `retention.purge`). It
-    runs inside the API process; jobs are rows in the `jobs` table.
+    (next question), `evaluator.service.ts` (grading), `insights.service.ts` (improvement guide),
+    `resume-match.service.ts` (resume against a job description). `briefing.service.ts` writes
+    the interviewer's instructions for every mode, and `voice-provider.service.ts` mints the
+    Gemini Live token. `github.service.ts` is the only caller of the GitHub API.
+  - `src/worker.ts`: the job worker (`session.ended`, `insights.refresh`, `retention.purge`,
+    `github.analyze`; the names live in `services/job-types.ts`). It runs inside the API process;
+    jobs are rows in the `jobs` table.
   - `src/__tests__/`: Vitest + Supertest. Gemini is always mocked.
-  - `scripts/`: `evaluate.ts`, `bench.ts` (feedback quality), `latency.ts` (voice response time).
+  - `scripts/`: `evaluate.ts`, `bench.ts` (feedback quality), `latency.ts` (voice response time),
+    `cost.ts` (Gemini cost per interview), `export-review.ts` (quality-review export).
 - `apps/web`: React 19 + Vite + react-router + Tailwind CSS v4.
   - `src/screens/<name>/`: one folder per screen, holding its component, hook and tests.
   - `src/components/ui/`: the shared UI primitives. Build screens from these and the theme's
