@@ -1,0 +1,172 @@
+# Sprint 5 — UI Revamp, Evaluation Quality, Insights & Hardening
+
+> **Dates:** Wed 12 Nov – Tue 1 Dec 2026 *(originally planned as Days 8–15 of [`docs/final-sprints.md`](../final-sprints.md), with follow-up PRs merging through 1 Dec)*  
+> **GitHub Milestone:** [Sprint 5](https://github.com/prayag-kachhia/AI-Interviewer/milestone/5) — Open as of 2 Dec *(43 issues closed, 6 issues open)*  
+> **Source Plan:** [`docs/final-sprints.md`](../final-sprints.md)
+
+## Goal
+
+Finish migrating every screen to the **three-theme design system** (Swiss, Haute, Graphite) and delete `legacy.css`, upgrade audio capture to `AudioWorklet`, ship **per-answer, difficulty-aware, consistency-tested evaluation** with token cost tracking, launch the **Improvement Guide**, **History analytics** (performance graph, category trends, badges, exports), **30-day retention purge & account deletion**, **Admin dashboard**, **Resume Match**, automated **accessibility checks**, and **Playwright E2E tests in CI**.
+
+## Stories and Issues Done
+
+### Closed in Milestone 5 (43 issues completed)
+
+| Owner | Issues Completed |
+|---|---|
+| **Prayag** | `P-9` (#137, Navbar & Dashboard restyle), `P-10` (#138, Profile restyle), `P-11` (#139, VoiceOrb & motion), `P-12` (#140, preflight on + ADR-0011), `P-13` (#199, Landing page), `P-14` (#200, Playwright E2E CI + ADR-0016), `P-18` (#100, Login split & restyle) |
+| **Vishwa** | `VI-4` (#143, `MicCheck` & device selector), `VI-5` (#144, browser-speech fallback fixes), `VI-6` (#145, thinking-silence prompts), `VI-7` (#146, `Turn.latencyMs` & `scripts/latency.ts`) |
+| **Kishan** | `K-6` (#151, 2-min wrap-up), `K-7` (#152, `AudioWorklet` PCM capture), `K-8` (#153, delete fixed `questionProvider.ts`), `K-10` (#154, early-end reason dialog), `D-1` (#202, `docs/design.md`) |
+| **Prakriti** | `PK-5` (#157, interview-room cards restyle), `PK-6` (#158, transcript integrity `@@unique([sessionId, turnIndex])` + ADR-0012), `PK-9` (#160, `Session.jobContext` + ADR-0010), `D-2` (#203, `docs/requirements.md`) |
+| **Shaurya** | `S-5` (#163, separate technical & communication scores), `S-6` (#164, don't penalise concise correct answers), `S-7` (#165, 5-run consistency spread ≤ 1 pt), `S-8` (#166, `Feedback.usage` & `scripts/cost.ts`) |
+| **Praneel** | `PN-3` (#169, difficulty-aware rubric expectations), `PN-4` (#171, cross-role validation fixtures), `PN-5` (#172, `vitest-axe` accessibility audits), `PN-9` (#174, `perAnswer` feedback) |
+| **Rahi** | `RH-4` (#176, Results radar chart), `RH-5` (#177, `PerformanceGraph`), `RH-6` (#178, `CategoryTrendsSection`), `RH-7` (#179, achievement badges), `RH-8` (#180, summary stats & `.md` download), `RH-9` (#189, History delete buttons) |
+| **Ved** | `V-4` (#183, prioritized roadmap citing validated resources), `V-5` (#184, `GuidePage` + `GET /api/insights`), `V-6` (#185, `PATCH /api/insights/progress`), `V-7` (#186, adaptive guide refresh) |
+| **Vismay** | `VM-6` (#190, `retention.purge` daily job), `VM-7` (#191, `Session.keep`), `VM-10` (#193, `DELETE /api/me` + Supabase auth user delete) |
+| **Raj** | `RJ-10` (#201, `GET /api/admin/stats` & `AdminDashboard`), `RJ-11` (#243, reject non-resume PDFs) |
+
+*(Additional PRs outside Milestone 5 closed list or merged during the same sprint: `P-15`–`P-17` dual/three themes & auth screens, `RH-10` #304 restyling History & removing `legacy.css`, `RJ-14` #292 & `RJ-15` #293 Resume Match contracts/migration/API, and `PN-6` #173 code export kit in PR #328.)*
+
+### Dropped
+
+- **`RJ-13` (#274) — Placement Cell cohort view (`FR-33`):** Dropped by the team on 18 Nov 2026 (PR [#314](https://github.com/prayag-kachhia/AI-Interviewer/pull/314)).
+
+## Who Did What (from Merged PRs)
+
+| Author | Merged PRs | Key Deliverables |
+|---|---|---|
+| **Prayag Kachhia** | `#261`–`#264`, `#267`, `#269`, `#271`, `#272`, `#275`, `#276`, `#282`–`#287`, `#289`–`#291`, `#295`, `#298`–`#301`, `#305`, `#306`, `#313`, `#314`, `#318`, `#319` | Restyled Navbar, Dashboard, NewInterview, Profile, Login, ResetPassword, VerifyEmail, Landing page; Swiss/Haute/Graphite themes; ElevenLabs liquid `Orb`; `legacy.css` cut & preflight (`ADR-0011`); 60s eval timeout & scale-to-zero (`ADR-0015`); Playwright E2E + `fake-gemini.ts` (`ADR-0016`); Node 24 CI |
+| **Vishwa Prajapati** | `#239`, `#240`, `#253`, `#315`, `#316` | `MicCheck` + preferred device persistence (`VI-4`), browser fallback fixes (`VI-5`), 9s thinking-silence cues (`VI-6`), `Turn.latencyMs` + `scripts/latency.ts` (`VI-7`), VAD & `PlaybackQueue` drain timing fix |
+| **Kishan Savani** | `#222`, `#238`, `#250`, `#252`, `#278` | `AudioWorkletNode` PCM capture (`K-7`), 2-minute wrap-up (`K-6`), deleted `questionProvider.ts` (`K-8`), `endReason` confirmation dialog (`K-10`), Architecture & Design Document (`docs/design.md`, `D-1`) |
+| **Prakriti Pandey** | `#211`, `#217`, `#232`, `#249`, `#323` | SRS & Traceability Matrix (`docs/requirements.md`, `D-2`), transcript integrity `@@unique([sessionId, turnIndex])` (`PK-6`, `ADR-0012`), job-description setup field (`PK-9`, `ADR-0010`), interview-room primitives (`PK-5`), end-dialog overflow fix |
+| **Shaurya Pratap** | `#231`, `#247`, `#309`, `#321` | Separate technical vs communication scoring (`S-5`), concise-answer fairness (`S-6`), 5-run consistency benchmark ≤ 1 pt spread across 26 fixtures (`S-7`), `Feedback.usage` token/thinking-token & ₹ cost tracking (`S-8`) |
+| **Praneel Sharma** | `#229`, `#233`, `#237`, `#302`, `#310`, `#328` | Difficulty-aware scoring (`PN-3`), cross-role fixtures (`PN-4`), per-answer feedback (`PN-9`), `vitest-axe` accessibility audits (`PN-5`), `scripts/export-review.ts` quality-review kit (`PN-6`) |
+| **Rahi Narodia** | `#230`, `#236`, `#246`, `#279`, `#280`, `#281`, `#311`, `#327` | Results radar chart (`RH-4`), `PerformanceGraph` (`RH-5`), `CategoryTrendsSection` (`RH-6`), achievement badges (`RH-7`), summary stats & `.md` export (`RH-8`), History delete buttons (`RH-9`), History restyle & final `legacy.css` removal (`RH-10`) |
+| **Ved Patel** | `#235`, `#244`, `#257`, `#258` | Prioritized roadmap with validated resource IDs (`V-4`), `GuidePage` + `GET /api/insights` (`V-5`), `PATCH /api/insights/progress` (`V-6`), adaptive roadmap refresh retaining progress (`V-7`) |
+| **Vismay Solanki** | `#234`, `#245`, `#312` | Daily `retention.purge` 30-day job (`VM-6`), `Session.keep` toggle (`VM-7`), transactional `DELETE /api/me` + Supabase Auth deletion (`VM-10`) |
+| **Raj Patel** | `#265`, `#303`, `#317`, `#320` | Reject non-resume PDF uploads (`RJ-11`), `GET /api/admin/stats` & `AdminDashboard` (`RJ-10`), `ResumeMatch` contract, `resume_matches` table & keyword scorer (`RJ-14`), Gemini resume-match API (`RJ-15`) |
+
+## What Slipped
+
+The following items remained **open in Milestone 5** or **unmerged on `main`** as of 2 Dec 2026:
+
+1. **`S-9` (#167, Shaurya):** Per-user rate limiting on Gemini-backed endpoints (`POST /voice-token`, `POST /next-question`, resume upload, feedback retry).
+2. **`PN-6` (#173, Praneel):** `scripts/export-review.ts` merged in PR `#328`, while running the 20-session team review and publishing percentages in `docs/quality-review.md` remained open.
+3. **`V-9` (#187, Ved):** "Practise this" deep link from `GuidePage` weak topics to `NewInterview` with matching role/focus prefilled.
+4. **`VM-13` (#196, Vismay):** Filtering meaningful GitHub contributions, summarizing them with Gemini, showing Profile highlights, and feeding top 3 highlights into `briefingFor`.
+5. **`RJ-16` (#294, Raj):** Web UI screen `/resume-match` (`RJ-14` contract and `RJ-15` API merged; frontend screen not yet merged).
+6. **`D-3` (#44, Ved) & `D-4` (#204, Rahi):** Final submission documents (user guide, contributions table, AI-use disclosure; test plan & test report).
+7. **Deferred beyond MVP:** `FR-31` / `NFR-17` (dynamic role editing without code changes) and `NFR-06` (100-concurrent-session load test).
+
+## Sequence Diagram — Evaluation, Insights Refresh, Retention & Account Deletion
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Candidate
+    participant Web as Web (Results / Guide / Profile)
+    participant API as Express API
+    participant DB as PostgreSQL
+    participant Worker as Background Worker
+    participant Gemini as Gemini 3.8 Flash
+    participant Supa as Supabase Admin
+
+    Candidate->>Web: End interview (optional endReason)
+    Web->>API: POST /api/sessions/:id/end { endReason }
+    API->>DB: Update Session ENDED + enqueue session.ended + insert Feedback(pending)
+
+    Worker->>DB: Claim session.ended (SKIP LOCKED)
+    Worker->>Gemini: evaluateTranscript(roleRubric, turns, jobContext) [60s timeout]
+    Gemini-->>Worker: { summary, scores, perAnswer, usageMetadata }
+    Worker->>DB: Save Feedback(ready, usage) + enqueue insights.refresh
+
+    Worker->>DB: Claim insights.refresh
+    Worker->>Gemini: Score 7 CS topics -> build roadmap with vetted resourceIds
+    Worker->>DB: Upsert ImprovementPlan (preserving completed actions)
+
+    Candidate->>Web: Open /interview/:id/feedback
+    Web->>API: GET /api/sessions/:id/feedback
+    API-->>Web: Scores, radar data, perAnswer, stats, Keep toggle
+
+    Candidate->>Web: Open /guide & tick study action
+    Web->>API: PATCH /api/insights/progress { actionId, completed: true }
+    API->>DB: Update ImprovementPlan.plan JSON
+
+    Note over Worker,DB: Daily retention sweep
+    Worker->>DB: retention.purge -> DELETE sessions WHERE status=ENDED AND keep=false AND endedAt < 30d
+
+    opt Candidate deletes account
+        Candidate->>Web: Type DELETE in Profile AlertDialog
+        Web->>API: DELETE /api/me
+        API->>DB: Delete User (cascades Resumes, Sessions, Turns, Feedback, ImprovementPlan)
+        API->>Supa: auth.admin.deleteUser(supabaseUserId)
+    end
+```
+
+## Class Diagram — Sprint 5 Feature Modules
+
+```mermaid
+classDiagram
+    class AudioWorkletCapture {
+        +PCM_CAPTURE_PROCESSOR
+        +downsampleBuffer(buffer, inRate, outRate) Float32Array
+        +PlaybackQueue
+    }
+
+    class MicCheck {
+        +enumerateDevices()
+        +getPreferredMicId() String
+        +setPreferredMicId(id) void
+    }
+
+    class ResultsDashboard {
+        +ResultsScreen
+        +PerAnswerFeedbackSection
+        +calculateResultsSummary(turns, session)
+        +buildFeedbackMarkdown() String
+    }
+
+    class HistoryAnalytics {
+        +HistoryPage
+        +PerformanceGraph
+        +CategoryTrendsSection
+        +HistorySessionCard
+    }
+
+    class InsightsService {
+        +validateResourceId(resourceId) String
+        +refreshInsightsForUser(userId) Promise~ImprovementPlan~
+        +updateRoadmapProgress(userId, actionId, completed) Promise~ImprovementPlan~
+    }
+
+    class RetentionService {
+        +Int RETENTION_DAYS
+        +purgeExpiredSessions(now) Promise~BatchPayload~
+    }
+
+    class AdminService {
+        +getAdminStats() Promise~AdminStats~
+    }
+
+    class ResumeMatchService {
+        +evaluateResumeMatch(resumeText, jd) Promise~ResumeMatchResult~
+        +scoreKeywordResumeMatch(resumeText, jd) ResumeMatchResult
+        +calculateResumeMatchOverallScore(categories) Int
+    }
+
+    class CostAndBenchScripts {
+        +evaluateTranscript()
+        +runConsistencyBench()
+        +calculateInterviewCostINR()
+        +exportReviewCsv()
+    }
+
+    AudioWorkletCapture <-- GeminiLiveVoiceAdapter : streams 16kHz PCM
+    MicCheck ..> AudioWorkletCapture : stores deviceId
+    ResultsDashboard ..> Feedback : renders radar & perAnswer
+    HistoryAnalytics ..> Session : charts trends
+    InsightsService ..> ImprovementPlan : updates roadmap
+    RetentionService ..> Session : purges expired keep=false
+    ResumeMatchService ..> ResumeMatch : scores fit
+    CostAndBenchScripts ..> Feedback : reads usageMetadata
+```
