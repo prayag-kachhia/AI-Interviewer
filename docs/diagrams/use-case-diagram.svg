@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="1080" viewBox="0 0 1520 1080" style="background:#ffffff;font-family:'Segoe UI',Inter,Arial,sans-serif;">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5" fill="none" stroke="#1e293b" stroke-width="1.5"/>
+    </marker>
+  </defs>
+
+  <rect x="260" y="24" width="930" height="1020" rx="14" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>
+  <text x="725" y="50" text-anchor="middle" font-size="16" font-weight="700" fill="#0f172a">AI Interviewer Platform (System Boundary)</text>
+
+  <rect x="285" y="64" width="880" height="198" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3"/>
+  <text x="299" y="84" font-size="12" font-weight="700" fill="#334155" letter-spacing="0.3">Account &amp; Data Control</text>
+  <rect x="285" y="270" width="880" height="178" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3"/>
+  <text x="299" y="290" font-size="12" font-weight="700" fill="#334155" letter-spacing="0.3">Profile &amp; Context Preparation</text>
+  <rect x="285" y="456" width="880" height="244" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3"/>
+  <text x="299" y="476" font-size="12" font-weight="700" fill="#334155" letter-spacing="0.3">Interview Setup &amp; Execution</text>
+  <rect x="285" y="708" width="880" height="188" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3"/>
+  <text x="299" y="728" font-size="12" font-weight="700" fill="#334155" letter-spacing="0.3">Evaluation, History &amp; Improvement Guide</text>
+  <rect x="285" y="908" width="880" height="114" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3"/>
+  <text x="299" y="928" font-size="12" font-weight="700" fill="#334155" letter-spacing="0.3">Platform Operations</text>
+
+  <path d="M 123.0 459.0 C 209.9 459.0, 243.1 130.0, 330.0 130.0" fill="none" stroke="#475569" stroke-width="1.35"/>
+  <path d="M 123.0 459.0 C 224.6 459.0, 263.4 200.0, 365.0 200.0" fill="none" stroke="#475569" stroke-width="1.35"/>
+  <path d="M 123.0 459.0 C 209.9 459.0, 243.1 325.0, 330.0 325.0" fill="none" stroke="#475569" stroke-width="1.35"/>
+  <path d="M 123.0 459.0 C 209.9 459.0, 243.1 395.0, 330.0 395.0" fill="none" stroke="#475569" stroke-width="1.35"/>
+  <path d="M 123.0 459.0 C 207.8 459.0, 240.2 515.0, 325.0 515.0" fill="none" stroke="#475569" stroke-width="1.35"/>
+  <path d="M 123.0 459.0 C 209.9 459.0, 243.1 585.0, 330.0 585.0" fill="none" stroke="#475569" stroke-width="1.35"/>
+  <path d="M 123.0 459.0 C 209.9 459.0, 243.1 655.0, 330.0 655.0" fill="none" stroke="#475569" stroke-width="1.35"/>
+  <path d="M 123.0 459.0 C 209.9 459.0, 243.1 835.0, 330.0 835.0" fill="none" stroke="#475569" stroke-width="1.35"/>
+  <path d="M 123 459 C 225 459, 235 94, 300 94 L 885 94 Q 960 94, 960 102" fill="none" stroke="#64748b" stroke-width="1.2" opacity="0.85"/>
+  <path d="M 123 459 C 225 459, 235 242, 300 242 L 885 242 Q 960 242, 960 228" fill="none" stroke="#64748b" stroke-width="1.2" opacity="0.85"/>
+  <path d="M 123 459 C 225 459, 235 284, 300 284 L 885 284 Q 960 284, 960 297" fill="none" stroke="#64748b" stroke-width="1.2" opacity="0.85"/>
+  <path d="M 123 459 C 225 459, 235 484, 300 484 L 885 484 Q 960 484, 960 557" fill="none" stroke="#64748b" stroke-width="1.2" opacity="0.85"/>
+  <path d="M 123 459 C 225 459, 235 718, 300 718 L 885 718 Q 960 718, 960 737" fill="none" stroke="#64748b" stroke-width="1.2" opacity="0.85"/>
+  <path d="M 123 459 C 225 459, 235 882, 300 882 L 885 882 Q 960 882, 960 863" fill="none" stroke="#64748b" stroke-width="1.2" opacity="0.85"/>
+  <path d="M 123.0 960.0 C 213.9 960.0, 234.1 955.0, 325.0 955.0" fill="none" stroke="#334155" stroke-width="1.35"/>
+  <path d="M 123 970 C 230 975, 250 1002, 330 1002 L 920 1002 Q 960 1002, 960 983" fill="none" stroke="#334155" stroke-width="1.3"/>
+  <line x1="820" y1="130" x2="624" y2="130" stroke="#1e293b" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+  <text x="720" y="122" text-anchor="middle" font-size="11" font-style="italic" fill="#1e293b">&#171;extend&#187;</text>
+  <line x1="820" y1="585" x2="624" y2="585" stroke="#1e293b" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+  <text x="720" y="573" text-anchor="middle" font-size="11" font-style="italic" fill="#1e293b">&#171;extend&#187;</text>
+  <text x="720" y="600" text-anchor="middle" font-size="10.5" fill="#475569">(Type instead fallback)</text>
+  <line x1="475" y1="683" x2="475" y2="733" stroke="#1e293b" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+  <text x="485" y="697" font-size="11" font-style="italic" fill="#1e293b">&#171;include&#187; (Enqueue eval)</text>
+  <line x1="620" y1="765" x2="816" y2="765" stroke="#1e293b" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+  <text x="720" y="757" text-anchor="middle" font-size="11" font-style="italic" fill="#1e293b">&#171;include&#187;</text>
+  <path d="M 475 158 Q 475 166, 545 166 L 1160 166 C 1255 166, 1265 195, 1378 195" fill="none" stroke="#0369a1" stroke-width="1.25"/>
+  <path d="M 1100.0 130.0 C 1225.1 130.0, 1252.9 195.0, 1378.0 195.0" fill="none" stroke="#0369a1" stroke-width="1.35"/>
+  <path d="M 475 223 Q 475 232, 545 232 L 1160 232 C 1255 232, 1265 195, 1378 195" fill="none" stroke="#0369a1" stroke-width="1.25"/>
+  <path d="M 1105.0 200.0 C 1227.8 200.0, 1255.2 195.0, 1378.0 195.0" fill="none" stroke="#0369a1" stroke-width="1.35"/>
+  <path d="M 475 423 Q 475 434, 545 434 L 1160 434 C 1255 434, 1265 395, 1378 395" fill="none" stroke="#6d28d9" stroke-width="1.25"/>
+  <path d="M 475 353 Q 475 362, 545 362 L 1160 362 C 1255 362, 1265 625, 1378 625" fill="none" stroke="#b45309" stroke-width="1.25"/>
+  <path d="M 1105.0 325.0 C 1227.8 325.0, 1255.2 625.0, 1378.0 625.0" fill="none" stroke="#b45309" stroke-width="1.35"/>
+  <path d="M 475 613 Q 475 622, 545 622 L 1160 622 C 1255 622, 1265 625, 1378 625" fill="none" stroke="#b45309" stroke-width="1.25"/>
+  <path d="M 1100.0 585.0 C 1225.1 585.0, 1252.9 625.0, 1378.0 625.0" fill="none" stroke="#b45309" stroke-width="1.35"/>
+  <path d="M 475 793 Q 475 801, 545 801 L 1160 801 C 1255 801, 1265 625, 1378 625" fill="none" stroke="#b45309" stroke-width="1.25"/>
+  <path d="M 1100.0 765.0 C 1225.1 765.0, 1252.9 625.0, 1378.0 625.0" fill="none" stroke="#b45309" stroke-width="1.35"/>
+
+  <ellipse cx="475" cy="130" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="127" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-01: Register &amp; Sign In</text>
+  <text x="475" y="143" text-anchor="middle" font-size="11" fill="#475569">(Email / Google / GitHub)</text>
+  <ellipse cx="960" cy="130" rx="140" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="960" y="127" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-02: Verify Email &amp;</text>
+  <text x="960" y="143" text-anchor="middle" font-size="11" fill="#475569">Reset Password</text>
+  <ellipse cx="475" cy="200" rx="110" ry="23" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="204" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-03: Sign Out</text>
+  <ellipse cx="960" cy="200" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="960" y="197" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-07: Export or Delete</text>
+  <text x="960" y="213" text-anchor="middle" font-size="11" fill="#475569">Candidate Account &amp; Data</text>
+  <ellipse cx="475" cy="325" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="322" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-04: Upload &amp; Analyze</text>
+  <text x="475" y="338" text-anchor="middle" font-size="11" fill="#475569">Resume PDF</text>
+  <ellipse cx="960" cy="325" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="960" y="322" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-05: Match Resume</text>
+  <text x="960" y="338" text-anchor="middle" font-size="11" fill="#475569">Against Job Description</text>
+  <ellipse cx="475" cy="395" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="392" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-06: Link GitHub &amp;</text>
+  <text x="475" y="408" text-anchor="middle" font-size="11" fill="#475569">Analyze Contributions</text>
+  <ellipse cx="475" cy="515" rx="150" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="512" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-08: Configure Interview</text>
+  <text x="475" y="528" text-anchor="middle" font-size="11" fill="#475569">(Role, Focus, Company, Level, JD)</text>
+  <ellipse cx="475" cy="585" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="582" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-09: Conduct Voice</text>
+  <text x="475" y="598" text-anchor="middle" font-size="11" fill="#475569">Mock Interview (Live / Fallback)</text>
+  <ellipse cx="960" cy="585" rx="140" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="960" y="582" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-10: Conduct Typed</text>
+  <text x="960" y="598" text-anchor="middle" font-size="11" fill="#475569">Mock Interview (No Mic)</text>
+  <ellipse cx="475" cy="655" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="652" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-11: End Session</text>
+  <text x="475" y="668" text-anchor="middle" font-size="11" fill="#475569">(Natural Complete / Early Exit)</text>
+  <ellipse cx="475" cy="765" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="762" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-12: Generate &amp; Retry</text>
+  <text x="475" y="778" text-anchor="middle" font-size="11" fill="#475569">Structured Rubric Feedback</text>
+  <ellipse cx="960" cy="765" rx="140" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="960" y="762" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-15: Track Personal</text>
+  <text x="960" y="778" text-anchor="middle" font-size="11" fill="#475569">Improvement Guide</text>
+  <ellipse cx="475" cy="835" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="832" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-13: View History,</text>
+  <text x="475" y="848" text-anchor="middle" font-size="11" fill="#475569">Transcripts &amp; Results</text>
+  <ellipse cx="960" cy="835" rx="140" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="960" y="832" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-14: Keep (&gt;30d) or</text>
+  <text x="960" y="848" text-anchor="middle" font-size="11" fill="#475569">Delete Past Session</text>
+  <ellipse cx="475" cy="955" rx="150" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="475" y="952" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-16: Monitor Sessions,</text>
+  <text x="475" y="968" text-anchor="middle" font-size="11" fill="#475569">Scores &amp; Token Costs</text>
+  <ellipse cx="960" cy="955" rx="145" ry="28" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+  <text x="960" y="952" text-anchor="middle" font-size="12" font-weight="600" fill="#0f172a">UC-17: Purge Expired</text>
+  <text x="960" y="968" text-anchor="middle" font-size="11" fill="#475569">Un-Kept Sessions (&gt;30 Days)</text>
+
+  <circle cx="95" cy="433" r="13" fill="#f8fafc" stroke="#1e293b" stroke-width="2"/>
+  <line x1="95" y1="446" x2="95" y2="475" stroke="#1e293b" stroke-width="2"/>
+  <line x1="75" y1="457" x2="115" y2="457" stroke="#1e293b" stroke-width="2"/>
+  <line x1="95" y1="475" x2="80" y2="499" stroke="#1e293b" stroke-width="2"/>
+  <line x1="95" y1="475" x2="110" y2="499" stroke="#1e293b" stroke-width="2"/>
+  <text x="95" y="518" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Candidate</text>
+  <circle cx="95" cy="938" r="13" fill="#f8fafc" stroke="#1e293b" stroke-width="2"/>
+  <line x1="95" y1="951" x2="95" y2="980" stroke="#1e293b" stroke-width="2"/>
+  <line x1="75" y1="962" x2="115" y2="962" stroke="#1e293b" stroke-width="2"/>
+  <line x1="95" y1="980" x2="80" y2="1004" stroke="#1e293b" stroke-width="2"/>
+  <line x1="95" y1="980" x2="110" y2="1004" stroke="#1e293b" stroke-width="2"/>
+  <text x="95" y="1023" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Platform Owner</text>
+  <text x="1410" y="151" text-anchor="middle" font-size="11" font-style="italic" fill="#475569">&#171;system&#187;</text>
+  <circle cx="1410" cy="173" r="13" fill="#f8fafc" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1410" y1="186" x2="1410" y2="215" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1390" y1="197" x2="1430" y2="197" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1410" y1="215" x2="1395" y2="239" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1410" y1="215" x2="1425" y2="239" stroke="#1e293b" stroke-width="2"/>
+  <text x="1410" y="258" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Supabase</text>
+  <text x="1410" y="274" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Auth &amp; Postgres</text>
+  <text x="1410" y="351" text-anchor="middle" font-size="11" font-style="italic" fill="#475569">&#171;system&#187;</text>
+  <circle cx="1410" cy="373" r="13" fill="#f8fafc" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1410" y1="386" x2="1410" y2="415" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1390" y1="397" x2="1430" y2="397" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1410" y1="415" x2="1395" y2="439" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1410" y1="415" x2="1425" y2="439" stroke="#1e293b" stroke-width="2"/>
+  <text x="1410" y="458" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">GitHub</text>
+  <text x="1410" y="474" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">REST API</text>
+  <text x="1410" y="581" text-anchor="middle" font-size="11" font-style="italic" fill="#475569">&#171;system&#187;</text>
+  <circle cx="1410" cy="603" r="13" fill="#f8fafc" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1410" y1="616" x2="1410" y2="645" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1390" y1="627" x2="1430" y2="627" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1410" y1="645" x2="1395" y2="669" stroke="#1e293b" stroke-width="2"/>
+  <line x1="1410" y1="645" x2="1425" y2="669" stroke="#1e293b" stroke-width="2"/>
+  <text x="1410" y="688" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Gemini AI</text>
+  <text x="1410" y="704" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Live &amp; 3.8 Flash</text>
+
+  <g transform="translate(1212, 860)">
+    <rect x="0" y="0" width="292" height="162" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+    <text x="16" y="24" font-size="12" font-weight="700" fill="#0f172a">UML Legend &amp; Scope Notes</text>
+    <line x1="16" y1="45" x2="62" y2="45" stroke="#475569" stroke-width="1.5"/>
+    <text x="72" y="49" font-size="11" fill="#334155">Actor &#8596; Use-case association</text>
+    <line x1="16" y1="68" x2="62" y2="68" stroke="#1e293b" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+    <text x="72" y="72" font-size="11" fill="#334155">&#171;include&#187; / &#171;extend&#187; dependency</text>
+    <line x1="16" y1="91" x2="62" y2="91" stroke="#0369a1" stroke-width="1.4"/>
+    <text x="72" y="95" font-size="11" fill="#334155">Supabase Auth &amp; Database</text>
+    <line x1="16" y1="112" x2="62" y2="112" stroke="#6d28d9" stroke-width="1.4"/>
+    <text x="72" y="116" font-size="11" fill="#334155">GitHub REST API</text>
+    <line x1="16" y1="133" x2="62" y2="133" stroke="#b45309" stroke-width="1.4"/>
+    <text x="72" y="137" font-size="11" fill="#334155">Gemini AI (Live / Flash)</text>
+    <text x="16" y="153" font-size="10" fill="#64748b">FR-31 (Role editor): Deferred &#183; FR-33 (Cohort): Dropped</text>
+  </g>
+</svg>
