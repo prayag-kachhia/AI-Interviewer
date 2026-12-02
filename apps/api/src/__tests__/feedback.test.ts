@@ -204,6 +204,59 @@ describe('FB3 — session.ended job handler', () => {
       update: { status: 'ready', summary: 'Solid.', scores: SCORES, error: null },
     });
   });
+
+  it.each([
+    { level: 'entry', expectedDifficulty: 'basic' },
+    { level: 'mid', expectedDifficulty: 'intermediate' },
+    { level: 'senior', expectedDifficulty: 'advanced' },
+  ])(
+    'forwards session level "$level" as difficulty "$expectedDifficulty" to evaluateTranscript (FX-4)',
+    async ({ level, expectedDifficulty }) => {
+      (prisma.session.findUniqueOrThrow as any).mockResolvedValueOnce({
+        ...SESSION,
+        level,
+        jobContext: 'Backend API role',
+        turns: TURNS,
+      });
+      vi.mocked(evaluateTranscript).mockResolvedValueOnce({ summary: 'Solid.', scores: SCORES });
+
+      await handleSessionEnded(JOB);
+
+      expect(evaluateTranscript).toHaveBeenCalledWith(
+        {
+          roleId: 'backend-developer',
+          turns: TURNS,
+          difficulty: expectedDifficulty,
+          jobContext: 'Backend API role',
+        },
+        {}
+      );
+    }
+  );
+
+  it.each([null, undefined, '', '   ', 'principal', 'constructor'])(
+    'forwards difficulty: undefined when session level is missing or unsupported (%j) (FX-4)',
+    async (level) => {
+      (prisma.session.findUniqueOrThrow as any).mockResolvedValueOnce({
+        ...SESSION,
+        level,
+        turns: TURNS,
+      });
+      vi.mocked(evaluateTranscript).mockResolvedValueOnce({ summary: 'Solid.', scores: SCORES });
+
+      await handleSessionEnded(JOB);
+
+      expect(evaluateTranscript).toHaveBeenCalledWith(
+        {
+          roleId: 'backend-developer',
+          turns: TURNS,
+          difficulty: undefined,
+          jobContext: undefined,
+        },
+        {}
+      );
+    }
+  );
 });
 
 describe('isTransientError classification (Issue #162)', () => {
