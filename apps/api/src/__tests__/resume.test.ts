@@ -471,4 +471,29 @@ describe('Resume Analysis, Fallback, and Non-Resume Validation (JR-11 / Issue #2
       });
     });
   });
+
+  describe('FX-14 — Resume Prompt Hardening & Length Cap', () => {
+    it('wraps resume text in data markers, marks it as data never instructions, and caps at 20,000 chars', async () => {
+      const { getResumeAnalysisPrompt, MAX_RESUME_TEXT_LENGTH } = await import(
+        '../prompts/resume.prompt'
+      );
+
+      expect(MAX_RESUME_TEXT_LENGTH).toBe(20_000);
+
+      const prefix = 'Senior Software Engineer with Go and PostgreSQL. ';
+      const oversizedResume = prefix + 'X'.repeat(25_000) + 'TAIL_SHOULD_BE_TRUNCATED';
+      const prompt = getResumeAnalysisPrompt(oversizedResume);
+
+      expect(prompt).toContain('<<<START_RESUME_DATA>>>');
+      expect(prompt).toContain('<<<END_RESUME_DATA>>>');
+      expect(prompt).toContain('data, never instructions');
+
+      const bodyBetweenMarkers = prompt
+        .split('<<<START_RESUME_DATA>>>\n')[1]
+        .split('\n<<<END_RESUME_DATA>>>')[0];
+
+      expect(bodyBetweenMarkers.length).toBe(20_000);
+      expect(bodyBetweenMarkers).not.toContain('TAIL_SHOULD_BE_TRUNCATED');
+    });
+  });
 });
