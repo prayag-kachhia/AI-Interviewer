@@ -98,6 +98,7 @@ async function callGemini(prompt: string, timeoutMs: number): Promise<GenerateQu
 
 /**
  * Generates the next AI question for an active session using Gemini Flash and saves it as an AI turn.
+ * Repeat-safe: if the last recorded turn is already an AI turn, returns it without calling Gemini.
  */
 export async function generateNextQuestion(
   sessionId: string,
@@ -111,6 +112,10 @@ export async function generateNextQuestion(
   }
 
   const turns = await listTurns(sessionId, userId);
+  const lastTurn = turns[turns.length - 1];
+  if (lastTurn?.speaker === 'AI') {
+    return lastTurn;
+  }
 
   const briefing = await briefingFor(session);
   const prompt = buildNextQuestionPrompt(briefing, turns, {

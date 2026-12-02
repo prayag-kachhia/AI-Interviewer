@@ -87,7 +87,7 @@ router.post('/:id/turns', authenticate, async (req, res) => {
     }
   }
 
-  const turn = await addTurn(id, userId, speaker, text.trim(), latencyMs ?? null);
+  const turn = await addTurn(id, userId, speaker, text.trim(), latencyMs ?? null, { fromClient: true });
   res.status(201).json({ success: true, data: turn });
 });
 
