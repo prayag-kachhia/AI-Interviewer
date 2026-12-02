@@ -46,7 +46,17 @@ vi.mock("../../lib/supabase", () => ({
 }));
 
 vi.mock("../../lib/api", () => ({
-  getMe: vi.fn().mockResolvedValue({ success: true, data: { id: "u1", email: "test@example.com", name: "Test User" } }),
+  getMe: vi.fn().mockResolvedValue({
+    success: true,
+    data: {
+      id: "u1",
+      supabaseUserId: "sb-u1",
+      email: "test@example.com",
+      name: "Test User",
+      isAdmin: false,
+      githubUsername: null,
+    },
+  }),
   deleteUserAccount: vi.fn().mockResolvedValue({ success: true }),
   getLatestResume: vi.fn().mockResolvedValue(null),
   exportMyData: vi.fn(),
@@ -133,7 +143,14 @@ describe("Login Screen - Google Sign In Button Visibility", () => {
     });
     vi.mocked(await import("../../lib/api")).getMe.mockResolvedValueOnce({
       success: true,
-      data: { id: "google-user-123", email: "googleuser@example.com", name: "Google User" },
+      data: {
+        id: "google-user-123",
+        supabaseUserId: "google-user-123",
+        email: "googleuser@example.com",
+        name: "Google User",
+        isAdmin: false,
+        githubUsername: null,
+      },
     });
 
     const TestAuthConsumer = () => {
@@ -242,7 +259,14 @@ describe("Login Screen - Google Sign In Button Visibility", () => {
     });
     vi.mocked(await import("../../lib/api")).getMe.mockResolvedValueOnce({
       success: true,
-      data: { id: "email-user-456", email: "passworduser@example.com", name: "Email User" },
+      data: {
+        id: "email-user-456",
+        supabaseUserId: "email-user-456",
+        email: "passworduser@example.com",
+        name: "Email User",
+        isAdmin: false,
+        githubUsername: null,
+      },
     });
 
     const TestFlow = () => {
@@ -409,7 +433,14 @@ describe("Login Screen - GitHub Sign In (FR-01 / VM-11)", () => {
     });
     vi.mocked(await import("../../lib/api")).getMe.mockResolvedValueOnce({
       success: true,
-      data: { id: "gh-user-123", email: "ghuser@example.com", name: "GitHub User" },
+      data: {
+        id: "gh-user-123",
+        supabaseUserId: "gh-user-123",
+        email: "ghuser@example.com",
+        name: "GitHub User",
+        isAdmin: false,
+        githubUsername: "ghuser",
+      },
     });
 
     const TestAuthConsumer = () => {
@@ -1288,8 +1319,11 @@ describe("Login Screen - Stay Signed In (FR-05 / Issue #198)", () => {
       success: true,
       data: {
         id: "delete-user-123",
+        supabaseUserId: "delete-user-123",
         email: "delete@example.com",
         name: "Delete User",
+        isAdmin: false,
+        githubUsername: null,
       },
     });
 
@@ -1368,8 +1402,11 @@ describe("Login Screen - Stay Signed In (FR-05 / Issue #198)", () => {
       success: true,
       data: {
         id: "delete-fail-user",
+        supabaseUserId: "delete-fail-user",
         email: "delete-fail@example.com",
         name: "Delete Fail User",
+        isAdmin: false,
+        githubUsername: null,
       },
     });
 

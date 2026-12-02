@@ -24,6 +24,25 @@ export interface User {
   email: string;
 }
 
+export interface MeProfile {
+  id: string;
+  supabaseUserId: string | null;
+  name: string;
+  email: string;
+  isAdmin: boolean;
+  githubUsername: string | null;
+}
+
+export type MeResponse =
+  | {
+      success: true;
+      data: MeProfile;
+    }
+  | {
+      success: false;
+      message: string;
+    };
+
 export interface AuthResponse {
   success: boolean;
   message?: string;
