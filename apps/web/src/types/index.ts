@@ -16,7 +16,7 @@ export type {
   GitHubContributionsSummary,
   GitHubContributionSummaryItem,
 } from '@interview/contracts';
-import type { CandidateProfile, Role, Session, Turn, ImprovementPlan, CategoryScore } from '@interview/contracts';
+import type { CandidateProfile, Role, Session, Turn, ImprovementPlan, CategoryScore, ResumeMatch } from '@interview/contracts';
 
 export interface User {
   id: string;
@@ -97,4 +97,35 @@ export interface InsightsResponse {
   success: boolean;
   message?: string;
   data?: ImprovementPlan;
+}
+
+// ---------------------------------------------------------------------------
+// Resume Match (FR-34, RJ-16)
+// ---------------------------------------------------------------------------
+
+export {
+  JOB_DESCRIPTION_MAX,
+  RESUME_MATCH_CATEGORIES,
+  RESUME_MATCH_CATEGORY_WEIGHTS,
+  CreateResumeMatchInput,
+  ResumeMatchSource,
+  ResumeMatchCategoryScore,
+  ResumeMatchResult,
+  ResumeMatch,
+} from '@interview/contracts';
+
+export type {
+  ResumeMatchCategory,
+} from '@interview/contracts';
+
+export interface ResumeMatchResponse {
+  success: boolean;
+  message?: string;
+  data?: ResumeMatch;
+}
+
+export interface ResumeMatchesListResponse {
+  success: boolean;
+  message?: string;
+  data?: ResumeMatch[];
 }
