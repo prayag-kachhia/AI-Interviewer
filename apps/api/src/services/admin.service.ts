@@ -35,20 +35,6 @@ export function isAdminEmail(email?: string | null): boolean {
 }
 
 /**
- * Checks whether a Supabase user has a verified/confirmed email address.
- * Inspects both email_confirmed_at and confirmed_at (historical Supabase alias).
- */
-export function isUserEmailConfirmed(
-  user?: {
-    email_confirmed_at?: string | null;
-    confirmed_at?: string | null;
-  } | null
-): boolean {
-  if (!user) return false;
-  return Boolean(user.email_confirmed_at || user.confirmed_at);
-}
-
-/**
  * Validates that the caller is both confirmed in Supabase Auth and listed in ADMIN_EMAILS.
  * An unverified account must never receive admin privileges.
  */

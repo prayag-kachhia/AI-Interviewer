@@ -1,6 +1,7 @@
-import { createClient, type User, type UserIdentity } from '@supabase/supabase-js';
+import type { User, UserIdentity } from '@supabase/supabase-js';
 import type { Job } from '../generated/prisma/client';
 import prisma from '../db';
+import { getSupabaseClient } from '../supabase';
 import { JOB_TYPES } from './job-types';
 
 export const GITHUB_API_BASE_URL = 'https://api.github.com';
@@ -462,16 +463,11 @@ export function extractVerifiedGitHubLogin(
   return null;
 }
 
-let supabaseAdminClient: ReturnType<typeof createClient> | null = null;
-
-export function getSupabaseAdminClient(): ReturnType<typeof createClient> | null {
+export function getSupabaseAdminClient() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
-  if (!supabaseAdminClient) {
-    supabaseAdminClient = createClient(url, key);
-  }
-  return supabaseAdminClient;
+  return getSupabaseClient();
 }
 
 /**

@@ -1,19 +1,22 @@
 import { Router } from 'express';
-import { authenticate } from '../middleware/auth';
-import { createClient } from '@supabase/supabase-js';
+import {
+  authenticate,
+  clearAccountDeletionPending,
+  createAuthMiddleware,
+  markAccountDeletionPending,
+} from '../middleware/auth';
 import prisma from '../db';
-import { isAdminEmail } from '../services/admin.service';
+import { getSupabaseClient } from '../supabase';
+import { isVerifiedAdmin } from '../services/admin.service';
 import {
   maybeEnqueueGithubAnalysis,
   triggerGithubAnalysisIfLinked,
 } from '../services/github.service';
 
 const router = Router();
-
-const supabase = createClient(
-  process.env.SUPABASE_URL || '',
-  process.env.SUPABASE_SERVICE_ROLE_KEY || ''
-);
+const authenticateForAccountDeletion = createAuthMiddleware({
+  skipUserProvisioning: true,
+});
 
 // All application auth/profile operations are protected by Supabase Auth.
 // Sign-in, sign-up, and sign-out happen directly through Supabase in the
@@ -63,7 +66,7 @@ router.get('/me', authenticate, async (req, res) => {
       supabaseUserId: user.supabaseUserId,
       name: user.name,
       email: user.email,
-      isAdmin: Boolean(req.user?.isEmailConfirmed) && isAdminEmail(user.email),
+      isAdmin: isVerifiedAdmin(user.email, req.user?.isEmailConfirmed),
       githubUsername: verifiedLogin ?? null,
     },
   });
@@ -73,14 +76,17 @@ router.get('/me', authenticate, async (req, res) => {
  * Delete the application user, their resumes, and their Supabase Auth user.
  * The browser only calls this endpoint with its Supabase access token.
  */
-router.delete('/account', authenticate, async (req, res) => {
+router.delete('/account', authenticateForAccountDeletion, async (req, res) => {
   const userId = req.user?.id;
   const supabaseUserId = req.user?.supabaseUserId;
 
-  if (!userId || !supabaseUserId) {
+  if (!supabaseUserId) {
     res.status(401).json({ success: false, message: 'Unauthorized' });
     return;
   }
+
+  let localTxCommitted = false;
+  markAccountDeletionPending(supabaseUserId);
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -88,20 +94,25 @@ router.delete('/account', authenticate, async (req, res) => {
       // deleteMany also avoids a Prisma "record not found" error if
       // the local record has already been removed or on repeated retries.
       await tx.user.deleteMany({
-        where: { id: userId },
+        where: userId ? { id: userId } : { supabaseUserId },
       });
-
-      // Delete Supabase Auth user last. If this fails, throwing causes
-      // Prisma to roll back the application-data deletion.
-      const { error } = await supabase.auth.admin.deleteUser(supabaseUserId);
-
-      if (error) {
-        throw error;
-      }
     });
+    localTxCommitted = true;
+
+    // Delete the Supabase Auth user only after the local DB transaction commits.
+    // If this fails, the local data stays deleted and the user can safely retry
+    // with their existing Supabase token without re-creating or linking a local user.
+    const { error } = await getSupabaseClient().auth.admin.deleteUser(supabaseUserId);
+
+    if (error) {
+      throw error;
+    }
 
     res.status(204).send();
   } catch (error) {
+    if (!localTxCommitted) {
+      clearAccountDeletionPending(supabaseUserId);
+    }
     console.error('Account deletion failed:', error);
 
     res.status(500).json({
