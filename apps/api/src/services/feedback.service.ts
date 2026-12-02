@@ -4,6 +4,7 @@ import prisma from '../db';
 import { AppError } from '../errors';
 import {
   evaluateTranscript,
+  NoCandidateAnswersError,
   type EvaluatorOptions,
   type EvaluationUsageMetadata,
 } from './evaluator.service';
@@ -317,6 +318,9 @@ export async function getFeedbackForSession(sessionId: string, userId: string): 
     summary: row.summary ?? undefined,
     scores: scoresData,
     perAnswer: perAnswerData,
+    ...(row.status === 'failed' && row.error === 'no_answers'
+      ? { error: 'no_answers' }
+      : {}),
   });
 }
 
@@ -336,6 +340,17 @@ export async function handleSessionEnded(job: Job, options: EvaluatorOptions = {
     where: { id: job.sessionId },
     include: { turns: { orderBy: { turnIndex: 'asc' } } },
   });
+  const hasCandidateAnswers = session.turns.some(
+    (t) => t.speaker === 'CANDIDATE' && t.text.trim().length > 0
+  );
+  if (!hasCandidateAnswers) {
+    await saveFeedback({
+      sessionId: session.id,
+      status: 'failed',
+      error: 'no_answers',
+    });
+    return;
+  }
   try {
     const difficulty = mapSessionLevelToDifficulty(session.level);
     const evaluation = await evaluateTranscript(
@@ -371,6 +386,14 @@ export async function handleSessionEnded(job: Job, options: EvaluatorOptions = {
       payload: { userId: session.userId },
     });
   } catch (error) {
+    if (error instanceof NoCandidateAnswersError) {
+      await saveFeedback({
+        sessionId: session.id,
+        status: 'failed',
+        error: 'no_answers',
+      });
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     const shouldFailFeedback = !isTransientError(error) || job.attempts >= MAX_ATTEMPTS;
     if (shouldFailFeedback) {
@@ -400,6 +423,7 @@ export async function retryFeedbackEvaluation(
       where: {
         sessionId,
         status: 'failed',
+        OR: [{ error: null }, { error: { not: 'no_answers' } }],
       },
       data: {
         status: 'pending',

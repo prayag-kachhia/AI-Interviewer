@@ -193,6 +193,40 @@ test('confirming closes dialog immediately so error banner is visible when endin
 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach server');
+  expect(screen.getByRole('button', { name: 'Retry ending' })).toBeInTheDocument();
+});
+
+test('shows Retry ending when /end fails and preserves selected endReason on retry (FX-10)', async () => {
+  const session = makeSession();
+  vi.mocked(api.getSession).mockResolvedValueOnce(session);
+  vi.mocked(api.endSession)
+    .mockRejectedValueOnce({
+      response: { data: { message: 'Temporary server error' } },
+    })
+    .mockResolvedValueOnce({
+      success: true,
+      data: {
+        ...session.data,
+        status: 'ENDED',
+        endedAt: new Date().toISOString(),
+        endReason: 'need_to_stop',
+      },
+    });
+  renderRoom('sess-123');
+
+  fireEvent.click(await screen.findByRole('button', { name: 'End Interview' }));
+  fireEvent.click(screen.getByLabelText('Need to stop'));
+  fireEvent.click(screen.getByRole('button', { name: /Yes, End Interview/ }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Temporary server error');
+  const retryBtn = screen.getByRole('button', { name: 'Retry ending' });
+  fireEvent.click(retryBtn);
+
+  await waitFor(() => {
+    expect(api.endSession).toHaveBeenCalledTimes(2);
+    expect(api.endSession).toHaveBeenNthCalledWith(2, 'sess-123', 'need_to_stop');
+    expect(screen.getByText('Feedback page')).toBeInTheDocument();
+  });
 });
 
 test('confirming ends interview and navigates to feedback on success', async () => {
@@ -257,6 +291,67 @@ test('auto-ends interview once when countdown reaches zero', async () => {
   await waitFor(() => {
     expect(api.endSession).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Feedback page')).toBeInTheDocument();
+  });
+});
+
+test('retries auto-end with short backoff when /end fails and shows Retry ending meanwhile (FX-10)', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const expired = new Date(Date.now() - (DEFAULT_TIME_LIMIT_MIN * 60 + 5) * 1000).toISOString();
+    const session = makeSession(expired);
+    vi.mocked(api.getSession).mockResolvedValueOnce(session);
+    vi.mocked(api.endSession)
+      .mockRejectedValueOnce(new Error('Network glitch'))
+      .mockResolvedValueOnce({
+        success: true,
+        data: { ...session.data, status: 'ENDED', endedAt: new Date().toISOString() },
+      });
+
+    renderRoom('sess-123');
+
+    expect(await screen.findByRole('button', { name: 'Retry ending' })).toBeInTheDocument();
+    expect(api.endSession).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    await waitFor(() => {
+      expect(api.endSession).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Feedback page')).toBeInTheDocument();
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('shows "not found" only when loading session returns 404 (FX-10)', async () => {
+  vi.mocked(api.getSession).mockRejectedValueOnce({
+    response: { status: 404, data: { message: 'Resource not found' } },
+  });
+
+  renderRoom('sess-404');
+
+  expect(await screen.findByText('Interview session not found or inaccessible.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+});
+
+test('shows retryable error instead of "not found" on network/server failure when loading session (FX-10)', async () => {
+  const session = makeSession();
+  vi.mocked(api.getSession)
+    .mockRejectedValueOnce(new Error('Network Error'))
+    .mockResolvedValueOnce(session);
+
+  renderRoom('sess-123');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Network Error');
+  expect(screen.queryByText('Interview session not found or inaccessible.')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+  await waitFor(() => {
+    expect(api.getSession).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'End Interview' })).toBeInTheDocument();
   });
 });
 
