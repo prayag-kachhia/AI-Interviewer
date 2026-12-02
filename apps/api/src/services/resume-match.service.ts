@@ -14,9 +14,9 @@ import { scoreKeywordResumeMatch } from './resume-match.keywords';
 export const MAX_RESUME_TEXT_LENGTH = 15_000;
 
 /**
- * Default timeout for Gemini resume matching (12 seconds per Issue #293).
+ * Default timeout for Gemini resume matching (30 seconds).
  */
-export const DEFAULT_RESUME_MATCH_TIMEOUT_MS = 12_000;
+export const DEFAULT_RESUME_MATCH_TIMEOUT_MS = 30_000;
 
 export interface ResumeMatchServiceOptions {
   generate?: (prompt: string) => Promise<{ text: string }>;

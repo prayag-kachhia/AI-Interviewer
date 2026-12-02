@@ -1,8 +1,18 @@
 import axios from 'axios';
-import { AdminStats, CreateSessionInput, EndReason, Feedback, ImprovementPlan, VoiceToken } from '@interview/contracts';
+import {
+  AdminStats,
+  CreateResumeMatchInput,
+  CreateSessionInput,
+  EndReason,
+  Feedback,
+  ImprovementPlan,
+  VoiceToken,
+} from '@interview/contracts';
 import type { z } from 'zod';
 import { supabase } from './supabase';
 import type {
+  ResumeMatchResponse,
+  ResumeMatchesListResponse,
   ResumeResponse,
   RolesResponse,
   SessionResponse,
@@ -56,6 +66,35 @@ export const uploadResume = async (file: File): Promise<ResumeResponse> => {
 export const getLatestResume = async (): Promise<ResumeResponse> => {
   const { data } = await api.get<ResumeResponse>('/resume/latest');
   return data;
+};
+
+// Resume Match endpoints (FR-34, RJ-16)
+export const createResumeMatch = async (
+  resumeId: string,
+  input: CreateResumeMatchInput
+): Promise<ResumeMatchResponse> => {
+  const { data } = await api.post<ResumeMatchResponse>(
+    `/resume/${resumeId}/matches`,
+    input
+  );
+  return data;
+};
+
+export const getResumeMatches = async (
+  resumeId: string
+): Promise<ResumeMatchesListResponse> => {
+  const { data } = await api.get<ResumeMatchesListResponse>(
+    `/resume/${resumeId}/matches`
+  );
+  return data;
+};
+
+export const deleteResumeMatch = async (
+  resumeId: string,
+  matchId: string
+): Promise<{ success: boolean }> => {
+  await api.delete<void>(`/resume/${resumeId}/matches/${matchId}`);
+  return { success: true };
 };
 
 // Authenticated application-profile endpoints.
