@@ -1,10 +1,12 @@
 import express from 'express';
+import multer from 'multer';
 import { describe, it, expect, vi } from 'vitest';
 import request from 'supertest';
 import app, { errorHandler } from '../server';
 import { AppError, NotFoundError } from '../errors';
 import { FeedbackRetryConflictError } from '../services/feedback.service';
 import { InterviewerTimeoutError } from '../services/interviewer.service';
+import { InvalidPdfError } from '../services/pdf.service';
 import {
   InvalidRoleError,
   SessionEndedError,
@@ -41,6 +43,7 @@ describe('API error responses', () => {
     ['NotFoundError', new NotFoundError(), 404],
     ['InvalidRoleError', new InvalidRoleError('Unknown role id: foo'), 400],
     ['TurnTextTooLongError', new TurnTextTooLongError(), 400],
+    ['InvalidPdfError', new InvalidPdfError(), 400],
     ['SessionEndedError', new SessionEndedError(), 409],
     ['FeedbackRetryConflictError', new FeedbackRetryConflictError(), 409],
     ['VoiceProviderTimeoutError', new VoiceProviderTimeoutError(), 503],
@@ -58,6 +61,36 @@ describe('API error responses', () => {
 
     expect(res.status).toBe(expectedStatus);
     expect(res.body).toEqual({ success: false, message: error.message });
+  });
+
+  it('maps multer LIMIT_FILE_SIZE to 413 with a JSON message', async () => {
+    const testApp = express();
+    testApp.post('/upload', () => {
+      throw new multer.MulterError('LIMIT_FILE_SIZE');
+    });
+    testApp.use(errorHandler);
+
+    const res = await request(testApp).post('/upload');
+
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({
+      success: false,
+      message: 'File too large. Maximum allowed size is 5 MB.',
+    });
+  });
+
+  it('maps other MulterError codes to 400 with a JSON message', async () => {
+    const testApp = express();
+    testApp.post('/upload', () => {
+      throw new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'wrongField');
+    });
+    testApp.use(errorHandler);
+
+    const res = await request(testApp).post('/upload');
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(typeof res.body.message).toBe('string');
   });
 
   it('returns 500 without leaking internal error details for unexpected errors', async () => {

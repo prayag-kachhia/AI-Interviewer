@@ -200,6 +200,7 @@ export const Feedback = z.object({
   summary: z.string().optional(),
   scores: z.array(FeedbackScore).optional(),
   perAnswer: z.array(PerAnswerFeedback).optional(),
+  error: z.string().optional(),
 });
 export type Feedback = z.infer<typeof Feedback>;
 

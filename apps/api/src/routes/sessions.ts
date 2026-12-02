@@ -57,15 +57,6 @@ router.get('/:id', authenticate, async (req, res) => {
   res.status(200).json({ success: true, data: { ...session, turns } });
 });
 
-// GET /api/sessions/:id/turns
-router.get('/:id/turns', authenticate, async (req, res) => {
-  const userId = req.user!.id;
-  const id = req.params.id as string;
-
-  const turns = await listTurns(id, userId);
-  res.status(200).json({ success: true, data: turns });
-});
-
 // POST /api/sessions/:id/turns
 router.post('/:id/turns', authenticate, async (req, res) => {
   const userId = req.user!.id;

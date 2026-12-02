@@ -8,6 +8,14 @@ import { recordNextQuestionUsage } from './feedback.service';
 export const NEXT_QUESTION_TIMEOUT_MS = 15_000;
 const DEFAULT_MODEL = 'gemini-3.8-flash';
 
+export function getInterviewerModel(env: NodeJS.ProcessEnv = process.env): string {
+  return (
+    env.GEMINI_INTERVIEWER_MODEL?.trim() ||
+    env.GEMINI_EVAL_MODEL?.trim() ||
+    DEFAULT_MODEL
+  );
+}
+
 export class InterviewerTimeoutError extends AppError {
   constructor(message = 'Question generation timed out, please try again') {
     super(503, message);
@@ -65,7 +73,7 @@ async function callGemini(prompt: string, timeoutMs: number): Promise<GenerateQu
   }
 
   const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: timeoutMs } });
-  const model = process.env.GEMINI_EVAL_MODEL?.trim() || DEFAULT_MODEL;
+  const model = getInterviewerModel();
 
   try {
     const response = await ai.models.generateContent({

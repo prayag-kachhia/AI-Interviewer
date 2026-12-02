@@ -93,12 +93,6 @@ export interface TurnResponse {
   data?: TurnData;
 }
 
-export interface TurnsListResponse {
-  success: boolean;
-  message?: string;
-  data?: TurnData[];
-}
-
 export interface InsightsResponse {
   success: boolean;
   message?: string;
