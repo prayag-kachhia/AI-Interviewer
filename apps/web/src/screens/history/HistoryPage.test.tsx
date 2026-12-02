@@ -680,9 +680,10 @@ test("given a category with only 1 observation when total sessions >= 3, marks t
   // Problem Solving has 3 observations -> Improving
   expect(screen.getByTestId("trend-badge-improving-problem-solving-algorithms")).toHaveTextContent("Improving");
 
-  // Technical Communication has only 1 observation -> Insufficient data
+  // Technical Communication has only 1 observation -> Not enough data
   const tcBadge = screen.getByTestId("trend-badge-insufficient-technical-communication");
-  expect(tcBadge).toHaveTextContent("Insufficient data");
+  expect(tcBadge).toHaveTextContent("Not enough data");
+  expect(tcBadge).toHaveAttribute("aria-label", "Trend: Not enough data");
   expect(screen.getByTestId("category-avg-technical-communication")).toHaveTextContent("3.5");
 });
 
@@ -818,7 +819,7 @@ test("groups categories across multiple interview roles without mixing unrelated
   const daCard = screen.getByTestId("category-trend-card-sql-analytical-reasoning");
   expect(within(daCard).getByText("Data Analyst")).toBeInTheDocument();
   expect(within(daCard).getByText("SQL & Analytical Reasoning")).toBeInTheDocument();
-  expect(within(daCard).getByText("Insufficient data")).toBeInTheDocument();
+  expect(within(daCard).getByText("Not enough data")).toBeInTheDocument();
 });
 
 test("handles duplicate interview dates with deterministic chronological ordering", async () => {
@@ -1470,4 +1471,67 @@ test("has no accessibility violations in empty history state", async () => {
 
   await screen.findByText("No Interviews Yet");
   expect(await axe(container)).toHaveNoViolations();
+});
+
+test("trend badges enforce single-line rendering and wrap cleanly beside long role labels", async () => {
+  vi.mocked(getSessions).mockResolvedValue({
+    success: true,
+    data: [
+      {
+        id: "s1",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-01T10:00:00Z",
+        endedAt: "2026-11-01T10:30:00Z",
+        feedbackStatus: "ready",
+        overallScore: 4.0,
+        categoryScores: [{ category: "Problem Solving & Algorithms", score: 3.0 }],
+      },
+      {
+        id: "s2",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-02T10:00:00Z",
+        endedAt: "2026-11-02T10:30:00Z",
+        feedbackStatus: "ready",
+        overallScore: 4.5,
+        categoryScores: [{ category: "Problem Solving & Algorithms", score: 5.0 }],
+      },
+      {
+        id: "s3",
+        userId: "u1",
+        role: "Senior Staff Distributed Systems & Cloud Infrastructure Engineer",
+        status: "ENDED",
+        startedAt: "2026-11-03T10:00:00Z",
+        endedAt: "2026-11-03T10:30:00Z",
+        feedbackStatus: "ready",
+        overallScore: 4.2,
+        categoryScores: [{ category: "System Reliability & Scalability", score: 4.0 }],
+      },
+    ],
+  });
+
+  render(
+    <MemoryRouter>
+      <HistoryPage />
+    </MemoryRouter>
+  );
+
+  await screen.findByTestId("category-trends-container");
+
+  const insufficientBadge = screen.getByTestId("trend-badge-insufficient-system-reliability-scalability");
+  expect(insufficientBadge).toHaveTextContent("Not enough data");
+  expect(insufficientBadge).toHaveClass("whitespace-nowrap", "shrink-0");
+
+  const improvingBadge = screen.getByTestId("trend-badge-improving-problem-solving-algorithms");
+  expect(improvingBadge).toHaveClass("whitespace-nowrap", "shrink-0");
+
+  const longRoleCard = screen.getByTestId("category-trend-card-system-reliability-scalability");
+  const roleBadge = within(longRoleCard).getByTitle(
+    "Senior Staff Distributed Systems & Cloud Infrastructure Engineer"
+  );
+  expect(roleBadge).toHaveClass("max-w-full", "shrink");
+  expect(roleBadge.parentElement).toHaveClass("flex-wrap");
 });

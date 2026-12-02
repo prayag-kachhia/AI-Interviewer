@@ -1,13 +1,7 @@
 // ResultsScreen.tsx
+import axios from "axios";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
-import {
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  Radar,
-} from "recharts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,12 +12,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
 import { cn } from "@/lib/utils";
 import {
   deleteSession,
@@ -31,23 +19,17 @@ import {
   retryFeedback,
   updateSessionKeep,
 } from "../../lib/api";
-import { useFeedback, useTurns } from "./useFeedback";
+import { useFeedback } from "./useFeedback";
 import { PerAnswerFeedbackSection } from "./PerAnswerFeedbackSection";
+import { RubricRadarChart } from "./RubricRadarChart";
 import {
   calculateSummaryStats,
   downloadMarkdownFile,
   generateMarkdownFilename,
   generateMarkdownReport,
 } from "./resultsSummary";
-import { formatEndReason, type Session, type TurnSpeaker } from "@interview/contracts";
+import { formatEndReason, type Session, type Turn, type TurnSpeaker } from "@interview/contracts";
 import "./ResultsScreen.css";
-
-const chartConfig = {
-  score: {
-    label: "Score",
-    color: "var(--primary)",
-  },
-} satisfies ChartConfig;
 
 export function formatSpeaker(speaker: TurnSpeaker | string): string {
   if (speaker === "AI") return "AI Interviewer";
@@ -74,12 +56,13 @@ export function ResultsScreen() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const navigate = useNavigate();
   const { feedback, error: feedbackError, isLongWait } = useFeedback(sessionId, reloadKey);
-  const { turns, isLoading, error } = useTurns(sessionId);
   const [keep, setKeep] = useState(false);
   const [keepLoading, setKeepLoading] = useState(true);
   const [keepError, setKeepError] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [turnsError, setTurnsError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
@@ -88,18 +71,31 @@ export function ResultsScreen() {
 
     async function loadSession() {
       setSessionLoading(true);
+      setTurnsError(null);
       try {
         const response = await getSession(sessionId!);
+        if (response && response.success === false) {
+          throw new Error(response.message || "Unable to load session.");
+        }
 
         if (!cancelled) {
-          if (response.data) {
-            setSession(response.data as Session);
-            setKeep(response.data.keep ?? false);
+          if (response?.data) {
+            const loadedSession = response.data as Session;
+            setSession(loadedSession);
+            setKeep(loadedSession.keep ?? false);
+            const sortedTurns = [...(loadedSession.turns ?? [])].sort(
+              (a, b) => a.turnIndex - b.turnIndex
+            );
+            setTurns(sortedTurns);
+          } else {
+            setTurns([]);
           }
+          setTurnsError(null);
         }
       } catch {
         if (!cancelled) {
           setKeepError("Unable to load interview protection status.");
+          setTurnsError("Unable to load transcript. Please try again.");
         }
       } finally {
         if (!cancelled) {
@@ -111,6 +107,9 @@ export function ResultsScreen() {
 
     if (sessionId) {
       loadSession();
+    } else {
+      setSessionLoading(false);
+      setKeepLoading(false);
     }
 
     return () => {
@@ -119,8 +118,11 @@ export function ResultsScreen() {
   }, [sessionId]);
 
   const stats = useMemo(() => {
-    return calculateSummaryStats(isLoading ? null : turns, sessionLoading ? null : session);
-  }, [isLoading, turns, sessionLoading, session]);
+    return calculateSummaryStats(
+      sessionLoading || turnsError ? null : turns,
+      sessionLoading ? null : session
+    );
+  }, [sessionLoading, turnsError, turns, session]);
 
   const radarData = useMemo(() => {
     if (!feedback?.scores || feedback.scores.length === 0) return [];
@@ -147,8 +149,15 @@ export function ResultsScreen() {
     try {
       await retryFeedback(sessionId);
       setReloadKey((key) => key + 1);
-    } catch {
-      setRetryError("Couldn't restart the feedback. Please try again.");
+    } catch (err: unknown) {
+      const serverMsg = axios.isAxiosError<{ message?: unknown }>(err)
+        ? err.response?.data?.message
+        : undefined;
+      setRetryError(
+        typeof serverMsg === "string" && serverMsg.trim()
+          ? serverMsg
+          : "Couldn't restart the feedback. Please try again."
+      );
     } finally {
       setRetrying(false);
     }
@@ -216,7 +225,7 @@ export function ResultsScreen() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8">
+    <div className="mx-auto max-w-5xl space-y-6 px-4 pb-8 pt-28">
       {(!feedback || feedback.status === "pending") && (
         <Alert role="status" className="border-border bg-card">
           <AlertTitle className="text-base font-semibold">Preparing Feedback</AlertTitle>
@@ -250,7 +259,7 @@ export function ResultsScreen() {
             type="button"
             variant="outline"
             onClick={handleDownloadMarkdown}
-            disabled={sessionLoading || isLoading || isDownloading}
+            disabled={sessionLoading || isDownloading}
             loading={isDownloading}
           >
             Download Markdown
@@ -280,7 +289,7 @@ export function ResultsScreen() {
                 Questions Asked
               </CardDescription>
               <CardTitle as="div" className="font-mono text-2xl font-bold text-foreground">
-                {isLoading ? (
+                {sessionLoading ? (
                   <span className="text-muted-foreground" aria-busy="true">Loading…</span>
                 ) : stats.questionsAsked !== null ? (
                   stats.questionsAsked
@@ -297,7 +306,7 @@ export function ResultsScreen() {
                 Answers Given
               </CardDescription>
               <CardTitle as="div" className="font-mono text-2xl font-bold text-foreground">
-                {isLoading ? (
+                {sessionLoading ? (
                   <span className="text-muted-foreground" aria-busy="true">Loading…</span>
                 ) : stats.answersGiven !== null ? (
                   stats.answersGiven
@@ -327,7 +336,21 @@ export function ResultsScreen() {
         </div>
       </section>
 
-      {feedback?.status === "failed" && (
+      {feedback?.status === "failed" && feedback.error === "no_answers" && (
+        <Alert role="status" className="border-border bg-card">
+          <AlertTitle className="text-base font-semibold">No Answers Recorded</AlertTitle>
+          <AlertDescription className="mt-1 space-y-3">
+            <p>You didn't answer any questions during this session, so there is nothing to evaluate.</p>
+            <div>
+              <Button type="button" onClick={() => navigate("/new-interview")}>
+                Start a new interview
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {feedback?.status === "failed" && feedback.error !== "no_answers" && (
         <Alert variant="error" role="alert">
           <AlertTitle className="text-base font-semibold">Feedback Unavailable</AlertTitle>
           <AlertDescription className="mt-1 space-y-3">
@@ -385,7 +408,7 @@ export function ResultsScreen() {
                 <CardTitle>Rubric Evaluation</CardTitle>
                 <CardDescription>Radar overview of assessed rubric categories</CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="px-3 sm:px-6">
                 {radarData.length === 0 ? (
                   <div className="flex h-56 flex-col items-center justify-center text-center">
                     <p className="text-sm text-muted-foreground">
@@ -394,44 +417,7 @@ export function ResultsScreen() {
                   </div>
                 ) : (
                   <>
-                    <div
-                      role="img"
-                      aria-label="Radar chart showing rubric scores on a 1 to 5 scale"
-                      className="mx-auto w-full max-w-[340px]"
-                    >
-                      <ChartContainer
-                        config={chartConfig}
-                        className="aspect-square max-h-[280px] w-full"
-                      >
-                        <RadarChart data={radarData} outerRadius="46%">
-                          <PolarGrid stroke="var(--border)" className="stroke-border" />
-                          <PolarAngleAxis
-                            dataKey="category"
-                            tick={{ fill: "var(--foreground)", fontSize: 11 }}
-                          />
-                          <PolarRadiusAxis
-                            angle={30}
-                            domain={[0, 5]}
-                            ticks={[1, 2, 3, 4, 5]}
-                            stroke="var(--border)"
-                            tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                          />
-                          <ChartTooltip
-                            cursor={false}
-                            content={<ChartTooltipContent hideLabel indicator="line" />}
-                          />
-                          <Radar
-                            {...({
-                              name: "Score",
-                              dataKey: "score",
-                              stroke: "var(--primary)",
-                              fill: "var(--primary)",
-                              fillOpacity: 0.35,
-                            } as any)}
-                          />
-                        </RadarChart>
-                      </ChartContainer>
-                    </div>
+                    <RubricRadarChart data={radarData} />
 
                     <div className="sr-only">
                       <h3>Rubric Scores</h3>
@@ -535,11 +521,11 @@ export function ResultsScreen() {
           Transcript
         </summary>
         <div className="mt-4">
-          {isLoading ? (
+          {sessionLoading ? (
             <p className="loading-state text-sm text-muted-foreground">Loading transcript…</p>
-          ) : error ? (
+          ) : turnsError ? (
             <p className="error-state text-sm text-destructive" role="alert">
-              {error}
+              {turnsError}
             </p>
           ) : turns.length === 0 ? (
             <p className="rounded-md border border-dashed py-8 text-center text-sm text-muted-foreground italic">No transcript turns recorded.</p>
