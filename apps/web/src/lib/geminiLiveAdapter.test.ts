@@ -354,6 +354,35 @@ describe('GeminiLiveVoiceAdapter (VI-1, #130)', () => {
     expect(callbacks.onStateChange).toHaveBeenLastCalledWith('ERROR');
   });
 
+  it('surfaces the server 429 rate-limit message when voice token is rate-limited', async () => {
+    const { AxiosError } = await import('axios');
+    const rateLimitErr = new AxiosError(
+      'Request failed with status code 429',
+      'ERR_BAD_REQUEST',
+      undefined,
+      undefined,
+      {
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: {},
+        config: {} as any,
+        data: {
+          success: false,
+          message: 'Too many voice session requests. Please wait before starting another interview.',
+        },
+      }
+    );
+    vi.mocked(getVoiceToken).mockRejectedValueOnce(rateLimitErr);
+    const callbacks = makeCallbacks();
+
+    await new GeminiLiveVoiceAdapter().connect('session-rate-limit', callbacks);
+
+    expect(callbacks.onError).toHaveBeenCalledWith(
+      'Too many voice session requests. Please wait before starting another interview.'
+    );
+    expect(callbacks.onStateChange).toHaveBeenLastCalledWith('ERROR');
+  });
+
   describe('session resumption', () => {
     it('resumes with the stored handle on GoAway, emits RECONNECTING, and returns to LISTENING', async () => {
       vi.mocked(getVoiceToken).mockResolvedValueOnce('token-first').mockResolvedValueOnce('token-second');

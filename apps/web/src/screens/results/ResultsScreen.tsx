@@ -1,4 +1,5 @@
 // ResultsScreen.tsx
+import axios from "axios";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import {
@@ -147,8 +148,15 @@ export function ResultsScreen() {
     try {
       await retryFeedback(sessionId);
       setReloadKey((key) => key + 1);
-    } catch {
-      setRetryError("Couldn't restart the feedback. Please try again.");
+    } catch (err: unknown) {
+      const serverMsg = axios.isAxiosError<{ message?: unknown }>(err)
+        ? err.response?.data?.message
+        : undefined;
+      setRetryError(
+        typeof serverMsg === "string" && serverMsg.trim()
+          ? serverMsg
+          : "Couldn't restart the feedback. Please try again."
+      );
     } finally {
       setRetrying(false);
     }

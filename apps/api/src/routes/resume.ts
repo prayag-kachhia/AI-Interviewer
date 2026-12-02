@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { authenticate } from '../middleware/auth';
+import { resumeAnalyzeLimiter } from '../middleware/rate-limit';
 import prisma from '../db';
 import { extractTextFromPdfBuffer } from '../services/pdf.service';
 import { analyzeResumeWithAI } from '../services/gemini.service';
@@ -66,7 +67,7 @@ const upload = multer({
 });
 
 // Protect these routes with authentication middleware
-router.post('/analyze', authenticate, upload.single('resume'), async (req, res) => {
+router.post('/analyze', authenticate, resumeAnalyzeLimiter, upload.single('resume'), async (req, res) => {
   const userId = req.user!.id;
 
   if (!req.file) {
