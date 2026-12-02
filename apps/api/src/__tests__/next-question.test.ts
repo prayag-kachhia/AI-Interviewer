@@ -242,5 +242,72 @@ describe('POST /api/sessions/:id/next-question (server-side interviewer)', () =>
       expect(res.body.success).toBe(false);
       expect(res.body.message).toContain('timed out');
     });
+
+    it('forwards verified GitHub login to generateNextQuestion when candidate has linked GitHub identity', async () => {
+      __getUserMock.mockResolvedValueOnce({
+        data: {
+          user: {
+            id: AUTH_USER.supabaseUserId,
+            email: AUTH_USER.email,
+            app_metadata: { provider: 'github', providers: ['github'] },
+            identities: [{ provider: 'github', identity_data: { user_name: 'prakriti-gh' } }],
+          },
+        },
+        error: null,
+      });
+      const mockTurn = {
+        id: 'turn-gh',
+        sessionId: OWN_LIVE_SESSION.id,
+        speaker: 'AI',
+        text: 'Tell me about your open-source PR.',
+        timestampSec: 12.0,
+        turnIndex: 1,
+        createdAt: new Date().toISOString(),
+      };
+      (generateNextQuestion as any).mockResolvedValueOnce(mockTurn);
+
+      const res = await request(app)
+        .post(`/api/sessions/${OWN_LIVE_SESSION.id}/next-question`)
+        .set('Authorization', authHeader())
+        .send({ remainingSeconds: 300 });
+
+      expect(res.status).toBe(200);
+      expect(generateNextQuestion).toHaveBeenCalledWith(OWN_LIVE_SESSION.id, AUTH_USER.id, {
+        remainingSeconds: 300,
+        verifiedGitHubLogin: 'prakriti-gh',
+      });
+    });
+
+    it('does not forward spoofed or unlinked GitHub identity to generateNextQuestion when user has no GitHub link', async () => {
+      __getUserMock.mockResolvedValueOnce({
+        data: {
+          user: {
+            id: AUTH_USER.supabaseUserId,
+            email: AUTH_USER.email,
+            user_metadata: { user_name: 'spoofed-username', full_name: 'Spoofed Name' },
+            app_metadata: { provider: 'google', providers: ['google'] },
+            identities: [{ provider: 'google', identity_data: { email: AUTH_USER.email } }],
+          },
+        },
+        error: null,
+      });
+      const mockTurn = {
+        id: 'turn-unlinked',
+        sessionId: OWN_LIVE_SESSION.id,
+        speaker: 'AI',
+        text: 'Explain REST idempotency.',
+        timestampSec: 12.0,
+        turnIndex: 1,
+        createdAt: new Date().toISOString(),
+      };
+      (generateNextQuestion as any).mockResolvedValueOnce(mockTurn);
+
+      const res = await request(app)
+        .post(`/api/sessions/${OWN_LIVE_SESSION.id}/next-question`)
+        .set('Authorization', authHeader());
+
+      expect(res.status).toBe(200);
+      expect(generateNextQuestion).toHaveBeenCalledWith(OWN_LIVE_SESSION.id, AUTH_USER.id);
+    });
   });
 });

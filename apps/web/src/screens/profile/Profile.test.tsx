@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { axe } from 'vitest-axe';
-import { test, expect, vi, afterEach } from 'vitest';
+import { test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { Profile } from './Profile';
@@ -9,7 +9,19 @@ import * as api from '../../lib/api';
 vi.mock('../../lib/api', () => ({
   getLatestResume: vi.fn(),
   exportMyData: vi.fn(),
+  getMyGithubContributions: vi.fn(),
 }));
+
+const DEFAULT_UNLINKED_GITHUB_SUMMARY = {
+  linked: false,
+  login: null,
+  pending: false,
+  fetchedAt: null,
+  meaningfulCount: 0,
+  repoCount: 0,
+  repositories: [],
+  contributions: [],
+};
 
 let mockAuthUser: any = {
   id: 'u1',
@@ -37,6 +49,10 @@ vi.mock('react-router', async () => {
     ...actual,
     useNavigate: () => mockNavigate,
   };
+});
+
+beforeEach(() => {
+  vi.mocked(api.getMyGithubContributions).mockResolvedValue(DEFAULT_UNLINKED_GITHUB_SUMMARY);
 });
 
 afterEach(() => {
@@ -576,4 +592,246 @@ test('identity-refresh effect does not repeatedly execute when user state change
   );
 
   expect(mockRefreshIdentities).toHaveBeenCalledTimes(1);
+});
+
+test('GitHub contributions card renders loading state while fetching', async () => {
+  vi.mocked(api.getLatestResume).mockRejectedValueOnce({ response: { status: 404 } });
+  let resolveGithub: (val: any) => void = () => {};
+  vi.mocked(api.getMyGithubContributions).mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveGithub = resolve;
+    })
+  );
+
+  render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByText('Loading GitHub contributions...')).toBeInTheDocument();
+
+  resolveGithub(DEFAULT_UNLINKED_GITHUB_SUMMARY);
+  await waitFor(() =>
+    expect(screen.queryByText('Loading GitHub contributions...')).not.toBeInTheDocument()
+  );
+});
+
+test('GitHub contributions card shows error alert and Retry refetches summary', async () => {
+  vi.mocked(api.getLatestResume).mockRejectedValueOnce({ response: { status: 404 } });
+  mockAuthUser = {
+    id: 'u1',
+    name: 'Linked Dev',
+    email: 'linked@example.com',
+    githubUsername: 'octocat',
+    identities: [{ provider: 'github', identity_data: { user_name: 'octocat' } }],
+  };
+  vi.mocked(api.getMyGithubContributions)
+    .mockRejectedValueOnce({ response: { data: { message: 'Temporary GitHub summary outage' } } })
+    .mockResolvedValueOnce({
+      linked: true,
+      login: 'octocat',
+      pending: false,
+      fetchedAt: '2026-11-20T12:00:00.000Z',
+      meaningfulCount: 1,
+      repoCount: 1,
+      repositories: ['org/engine'],
+      contributions: [
+        {
+          repoName: 'org/engine',
+          repoUrl: 'https://github.com/org/engine',
+          repoStars: 150,
+          title: 'Add streaming parser',
+          prNumber: 12,
+          prUrl: 'https://github.com/org/engine/pull/12',
+          merged: true,
+          additions: 80,
+          deletions: 10,
+          filesChanged: 2,
+          summary: 'Implemented streaming parser with incremental chunk handling.',
+        },
+      ],
+    });
+
+  render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByText('Temporary GitHub summary outage')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+
+  expect(
+    await screen.findByText('Implemented streaming parser with incremental chunk handling.')
+  ).toBeInTheDocument();
+  expect(vi.mocked(api.getMyGithubContributions)).toHaveBeenCalledTimes(2);
+});
+
+test('GitHub contributions card shows unlinked state with Link GitHub account action and triggers link flow', async () => {
+  vi.mocked(api.getLatestResume).mockRejectedValueOnce({ response: { status: 404 } });
+  mockAuthUser = {
+    id: 'u1',
+    name: 'Unlinked Dev',
+    email: 'unlinked@example.com',
+    identities: [],
+  };
+
+  render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>
+  );
+
+  expect(
+    await screen.findByText(/GitHub is not linked to your account/i)
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /link github account/i }));
+  expect(mockLinkGitHubIdentity).toHaveBeenCalledTimes(1);
+});
+
+test('GitHub contributions card shows pending analysis state when linked job is running', async () => {
+  vi.mocked(api.getLatestResume).mockRejectedValueOnce({ response: { status: 404 } });
+  mockAuthUser = {
+    id: 'u1',
+    name: 'Linked Dev',
+    email: 'linked@example.com',
+    githubUsername: 'pending-dev',
+    identities: [{ provider: 'github', identity_data: { user_name: 'pending-dev' } }],
+  };
+  vi.mocked(api.getMyGithubContributions).mockResolvedValueOnce({
+    linked: true,
+    login: 'pending-dev',
+    pending: true,
+    fetchedAt: null,
+    meaningfulCount: 0,
+    repoCount: 0,
+    repositories: [],
+    contributions: [],
+  });
+
+  render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByText('Syncing')).toBeInTheDocument();
+  expect(
+    screen.getByText(/Analyzing your public GitHub contributions\. Refresh shortly to view your summary\./i)
+  ).toBeInTheDocument();
+});
+
+test('GitHub contributions card shows empty-meaningful state when linked with 0 meaningful contributions', async () => {
+  vi.mocked(api.getLatestResume).mockRejectedValueOnce({ response: { status: 404 } });
+  mockAuthUser = {
+    id: 'u1',
+    name: 'Linked Dev',
+    email: 'linked@example.com',
+    githubUsername: 'empty-dev',
+    identities: [{ provider: 'github', identity_data: { user_name: 'empty-dev' } }],
+  };
+  vi.mocked(api.getMyGithubContributions).mockResolvedValueOnce({
+    linked: true,
+    login: 'empty-dev',
+    pending: false,
+    fetchedAt: '2026-11-20T12:00:00.000Z',
+    meaningfulCount: 0,
+    repoCount: 0,
+    repositories: [],
+    contributions: [],
+  });
+
+  render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>
+  );
+
+  expect(await screen.findByText('No meaningful open-source contributions found yet.')).toBeInTheDocument();
+  expect(screen.getByText('0 meaningful contributions')).toBeInTheDocument();
+  expect(screen.getByText('0 repositories')).toBeInTheDocument();
+});
+
+test('GitHub contributions card renders populated contributions, badges, diff stats, and safe/unsafe PR links', async () => {
+  vi.mocked(api.getLatestResume).mockRejectedValueOnce({ response: { status: 404 } });
+  mockAuthUser = {
+    id: 'u1',
+    name: 'Populated Dev',
+    email: 'pop@example.com',
+    githubUsername: 'octocat',
+    identities: [{ provider: 'github', identity_data: { user_name: 'octocat' } }],
+  };
+  vi.mocked(api.getMyGithubContributions).mockResolvedValueOnce({
+    linked: true,
+    login: 'octocat',
+    pending: false,
+    fetchedAt: '2026-11-25T08:00:00.000Z',
+    meaningfulCount: 2,
+    repoCount: 2,
+    repositories: ['org/runtime', 'org/cli'],
+    contributions: [
+      {
+        repoName: 'org/runtime',
+        repoUrl: 'https://github.com/org/runtime',
+        repoStars: 1250,
+        title: 'Add connection pooling',
+        prNumber: 401,
+        prUrl: 'https://github.com/org/runtime/pull/401',
+        merged: true,
+        additions: 140,
+        deletions: 25,
+        filesChanged: 3,
+        summary: 'Added bounded PostgreSQL connection pooling with graceful shutdown.',
+      },
+      {
+        repoName: 'org/cli',
+        repoUrl: 'https://github.com/org/cli',
+        repoStars: 85,
+        title: 'Validate config schema',
+        prNumber: 19,
+        prUrl: 'javascript:alert(1)',
+        merged: true,
+        additions: 45,
+        deletions: 5,
+        filesChanged: 1,
+        summary: 'Validated CLI configuration inputs with Zod before execution.',
+      },
+    ],
+  });
+
+  const { container } = render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>
+  );
+
+  expect(
+    await screen.findByText('Added bounded PostgreSQL connection pooling with graceful shutdown.')
+  ).toBeInTheDocument();
+  expect(screen.getByText('2 meaningful contributions')).toBeInTheDocument();
+  expect(screen.getByText('2 repositories')).toBeInTheDocument();
+  expect(screen.getByText('org/runtime')).toBeInTheDocument();
+  expect(screen.getByText('1,250')).toBeInTheDocument();
+  expect(screen.getByText('PR #401')).toBeInTheDocument();
+  expect(screen.getByText('+140 / -25')).toBeInTheDocument();
+  expect(screen.getByText('3 files changed')).toBeInTheDocument();
+
+  expect(screen.getByText('org/cli')).toBeInTheDocument();
+  expect(screen.getByText('85')).toBeInTheDocument();
+  expect(screen.getByText('PR #19')).toBeInTheDocument();
+  expect(screen.getByText('+45 / -5')).toBeInTheDocument();
+  expect(screen.getByText('1 file changed')).toBeInTheDocument();
+  expect(
+    screen.getByText('Validated CLI configuration inputs with Zod before execution.')
+  ).toBeInTheDocument();
+
+  // Safe URL renders link; invalid/javascript URL does not render as clickable link.
+  const links = screen.getAllByRole('link', { name: /view pr/i });
+  expect(links).toHaveLength(1);
+  expect(links[0]).toHaveAttribute('href', 'https://github.com/org/runtime/pull/401');
+
+  expect(await axe(container)).toHaveNoViolations();
 });
