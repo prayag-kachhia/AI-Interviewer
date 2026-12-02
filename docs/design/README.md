@@ -38,6 +38,27 @@ Where it lives:
   that applies the saved theme before the first paint.
 - **Decision record:** [ADR-0011](../adr/0011-design-system.md).
 
+## Screens
+
+Screenshots of the app as built (`main`, 2 Dec 2026), filled with sample data. The candidate,
+scores and admin numbers are examples, not real users.
+
+| Screen | Swiss | Haute | Graphite |
+|---|---|---|---|
+| Landing | [landing](screens/swiss-landing.png) | | |
+| Sign in | [login](screens/swiss-login.png) | | |
+| Dashboard | [dashboard](screens/swiss-dashboard.png) | [dashboard](screens/haute-dashboard.png) | [dashboard](screens/graphite-dashboard.png) |
+| Interview setup | [setup](screens/swiss-setup.png) | | |
+| Interview room (typed mode) | [room](screens/swiss-interview-room.png) | [room](screens/haute-interview-room.png) | [room](screens/graphite-interview-room.png) |
+| Results and feedback | [results](screens/swiss-results.png) | [results](screens/haute-results.png) | [results](screens/graphite-results.png) |
+| History and trends | [history](screens/swiss-history.png) | | |
+| Improvement guide | [guide](screens/swiss-guide.png) | | |
+| Profile | [profile](screens/swiss-profile.png) | | |
+| Admin dashboard | [admin](screens/swiss-admin.png) | | |
+
+On a phone (390 px wide): [dashboard](screens/mobile-swiss-dashboard.png),
+[interview room](screens/mobile-swiss-interview-room.png).
+
 ## Design rules we kept
 
 - Sentence-case labels; no all-caps monospace labels. Monospace only for timers and scores.
