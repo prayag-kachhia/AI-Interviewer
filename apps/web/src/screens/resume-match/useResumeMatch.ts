@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import axios from 'axios';
 import type {
   CreateResumeMatchInput,
   ResumeMatch,
@@ -13,6 +14,28 @@ import {
 import type { ResumeData } from '../../types';
 
 export const MAX_SAVED_MATCHES = 20;
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError<{ message?: unknown }>(error)) {
+    const serverMsg = error.response?.data?.message;
+    if (typeof serverMsg === 'string' && serverMsg) {
+      return serverMsg;
+    }
+    if (error.message) {
+      return error.message;
+    }
+  }
+  if (error && typeof error === 'object' && 'response' in error) {
+    const serverMsg = (error as { response?: { data?: { message?: unknown } } }).response?.data?.message;
+    if (typeof serverMsg === 'string' && serverMsg) {
+      return serverMsg;
+    }
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
 
 export function useResumeMatch() {
   const [resume, setResume] = useState<ResumeData | null>(null);
@@ -48,17 +71,18 @@ export function useResumeMatch() {
         } else {
           setResume(null);
         }
-      } catch (err: any) {
+      } catch (error: unknown) {
         if (cancelled) return;
+        const status = axios.isAxiosError(error)
+          ? error.response?.status
+          : error && typeof error === 'object' && 'response' in error
+            ? (error as { response?: { status?: unknown } }).response?.status
+            : undefined;
         // A 404 simply means no resume has been uploaded yet
-        if (err.response?.status === 404) {
+        if (status === 404) {
           setResume(null);
         } else {
-          setResumeError(
-            err.response?.data?.message ||
-              err.message ||
-              'Unable to load resume profile.'
-          );
+          setResumeError(getErrorMessage(error, 'Unable to load resume profile.'));
           setResume(null);
         }
       } finally {
@@ -102,13 +126,9 @@ export function useResumeMatch() {
         } else {
           setMatches([]);
         }
-      } catch (err: any) {
+      } catch (error: unknown) {
         if (cancelled) return;
-        setMatchesError(
-          err.response?.data?.message ||
-            err.message ||
-            'Unable to load previous match history.'
-        );
+        setMatchesError(getErrorMessage(error, 'Unable to load previous match history.'));
         setMatches([]);
       } finally {
         if (!cancelled) {
@@ -171,12 +191,10 @@ export function useResumeMatch() {
       } else {
         setSubmitError(res.message || 'Failed to match resume with job description.');
       }
-    } catch (err: any) {
-      const message =
-        err.response?.data?.message ||
-        err.message ||
-        'Failed to match resume with job description.';
-      setSubmitError(message);
+    } catch (error: unknown) {
+      setSubmitError(
+        getErrorMessage(error, 'Failed to match resume with job description.')
+      );
       // Notice: jobDescription is preserved on error!
     } finally {
       setSubmitting(false);
@@ -184,8 +202,8 @@ export function useResumeMatch() {
   };
 
   // Handle deleting a match
-  const handleDeleteMatch = async (matchId: string) => {
-    if (!resume?.resumeId || deletingId) return;
+  const handleDeleteMatch = async (matchId: string): Promise<boolean> => {
+    if (!resume?.resumeId || deletingId) return false;
 
     setDeletingId(matchId);
     setDeleteError(null);
@@ -203,12 +221,10 @@ export function useResumeMatch() {
 
         return remaining;
       });
-    } catch (err: any) {
-      const message =
-        err.response?.data?.message ||
-        err.message ||
-        'Failed to delete match result.';
-      setDeleteError(message);
+      return true;
+    } catch (error: unknown) {
+      setDeleteError(getErrorMessage(error, 'Failed to delete match result.'));
+      return false;
     } finally {
       setDeletingId(null);
     }
@@ -230,6 +246,7 @@ export function useResumeMatch() {
     setActiveMatch,
     deletingId,
     deleteError,
+    setDeleteError,
     handleCheckFit,
     handleDeleteMatch,
   };

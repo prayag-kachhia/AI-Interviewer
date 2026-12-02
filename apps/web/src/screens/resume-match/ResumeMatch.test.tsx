@@ -229,8 +229,8 @@ describe('ResumeMatchScreen (RJ-16, FR-34, Issue #294)', () => {
     expect(screen.getByTestId('overall-score')).toHaveTextContent('62%');
   });
 
-  // Acceptance Criterion 4: Deleting an earlier result
-  it('deletes a previous match from history, calls DELETE API, and selects the next remaining match', async () => {
+  // Acceptance Criterion 4: Deleting an earlier result with confirmation dialog
+  it('opens confirmation dialog on delete click, calls DELETE API on confirm, and selects the next remaining match', async () => {
     vi.mocked(api.getLatestResume).mockResolvedValueOnce({
       success: true,
       data: mockResume,
@@ -256,14 +256,108 @@ describe('ResumeMatchScreen (RJ-16, FR-34, Issue #294)', () => {
 
     fireEvent.click(deleteButtons[0]);
 
+    // Confirmation dialog opens and API has not been called yet
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Delete Resume Match?')).toBeInTheDocument();
+    expect(api.deleteResumeMatch).not.toHaveBeenCalled();
+
+    // Confirm deletion
+    const confirmBtn = within(dialog).getByRole('button', { name: 'Delete match' });
+    fireEvent.click(confirmBtn);
+
     await waitFor(() => {
+      expect(api.deleteResumeMatch).toHaveBeenCalledTimes(1);
       expect(api.deleteResumeMatch).toHaveBeenCalledWith('res-123', 'match-1');
     });
 
-    // Selected result remains consistent: switches to mockMatchKeywords
+    // Dialog closes and selected result remains consistent: switches to mockMatchKeywords
     await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
       expect(screen.getByTestId('overall-score')).toHaveTextContent('62%');
       expect(screen.getByTestId('source-badge')).toHaveTextContent('Keyword match, no AI');
+    });
+  });
+
+  // Review feedback: Cancel closes confirmation dialog without deleting match
+  it('closes confirmation dialog on Cancel without calling DELETE API or removing match', async () => {
+    vi.mocked(api.getLatestResume).mockResolvedValueOnce({
+      success: true,
+      data: mockResume,
+    });
+    vi.mocked(api.getResumeMatches).mockResolvedValueOnce({
+      success: true,
+      data: [mockMatchAi, mockMatchKeywords],
+    });
+
+    render(
+      <MemoryRouter>
+        <ResumeMatchScreen />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('overall-score')).toHaveTextContent('88%');
+
+    const deleteButtons = screen.getAllByRole('button', { name: /Delete match/i });
+    fireEvent.click(deleteButtons[0]);
+
+    const dialog = await screen.findByRole('alertdialog');
+    const cancelBtn = within(dialog).getByRole('button', { name: 'Cancel' });
+    fireEvent.click(cancelBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+    expect(api.deleteResumeMatch).not.toHaveBeenCalled();
+    expect(screen.getByText('2 matches')).toBeInTheDocument();
+    expect(screen.getByTestId('overall-score')).toHaveTextContent('88%');
+  });
+
+  // Review feedback: Duplicate deletion prevention while delete request is pending
+  it('prevents duplicate delete requests while deletion is in progress', async () => {
+    let resolveDelete!: (value: { success: boolean }) => void;
+    const pendingDelete = new Promise<{ success: boolean }>((resolve) => {
+      resolveDelete = resolve;
+    });
+
+    vi.mocked(api.getLatestResume).mockResolvedValueOnce({
+      success: true,
+      data: mockResume,
+    });
+    vi.mocked(api.getResumeMatches).mockResolvedValueOnce({
+      success: true,
+      data: [mockMatchAi, mockMatchKeywords],
+    });
+    vi.mocked(api.deleteResumeMatch).mockReturnValueOnce(pendingDelete);
+
+    render(
+      <MemoryRouter>
+        <ResumeMatchScreen />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('overall-score')).toHaveTextContent('88%');
+
+    const deleteButtons = screen.getAllByRole('button', { name: /Delete match/i });
+    fireEvent.click(deleteButtons[0]);
+
+    const dialog = await screen.findByRole('alertdialog');
+    const confirmBtn = within(dialog).getByRole('button', { name: 'Delete match' });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(confirmBtn).toBeDisabled();
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    });
+
+    // Clicking confirm again while pending must not send another request
+    fireEvent.click(confirmBtn);
+    expect(api.deleteResumeMatch).toHaveBeenCalledTimes(1);
+
+    resolveDelete({ success: true });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.getByTestId('overall-score')).toHaveTextContent('62%');
     });
   });
 

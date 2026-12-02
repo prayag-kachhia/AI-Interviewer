@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   AlertCircle,
@@ -12,7 +13,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { JOB_DESCRIPTION_MAX } from '@interview/contracts';
+import {
+  JOB_DESCRIPTION_MAX,
+  type ResumeMatch as ResumeMatchItem,
+} from '@interview/contracts';
 import { useResumeMatch } from './useResumeMatch';
 import { Button } from '../../components/ui/button';
 import {
@@ -29,6 +33,16 @@ import {
   Alert,
   AlertTitle,
 } from '../../components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../../components/ui/alert-dialog';
 
 export function ResumeMatchScreen() {
   const navigate = useNavigate();
@@ -47,9 +61,33 @@ export function ResumeMatchScreen() {
     setActiveMatch,
     deletingId,
     deleteError,
+    setDeleteError,
     handleCheckFit,
     handleDeleteMatch,
   } = useResumeMatch();
+
+  const [matchToDelete, setMatchToDelete] = useState<ResumeMatchItem | null>(null);
+  const isDeletingAny = deletingId !== null;
+
+  const handleDeleteClick = (item: ResumeMatchItem) => {
+    setDeleteError(null);
+    setMatchToDelete(item);
+  };
+
+  const handleCancelDelete = () => {
+    if (isDeletingAny) return;
+    setMatchToDelete(null);
+    setDeleteError(null);
+  };
+
+  const handleConfirmDelete = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (!matchToDelete || isDeletingAny) return;
+    const deleted = await handleDeleteMatch(matchToDelete.id);
+    if (deleted) {
+      setMatchToDelete(null);
+    }
+  };
 
   // 1. Initial loading state for candidate resume
   if (loadingResume) {
@@ -196,7 +234,7 @@ export function ResumeMatchScreen() {
             </CardHeader>
 
             <CardContent className="space-y-3">
-              {deleteError && (
+              {deleteError && !matchToDelete && (
                 <Alert variant="error">
                   <AlertCircle />
                   <AlertTitle>{deleteError}</AlertTitle>
@@ -286,8 +324,8 @@ export function ResumeMatchScreen() {
                             variant="ghost"
                             size="sm"
                             className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-                            onClick={() => handleDeleteMatch(item.id)}
-                            disabled={isDeleting}
+                            onClick={() => handleDeleteClick(item)}
+                            disabled={isDeletingAny}
                             aria-label={`Delete match from ${new Date(item.createdAt).toLocaleDateString()}`}
                           >
                             {isDeleting ? (
@@ -548,6 +586,58 @@ export function ResumeMatchScreen() {
           )}
         </div>
       </div>
+
+      {/* Delete Confirmation AlertDialog */}
+      <AlertDialog
+        open={matchToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open && !isDeletingAny) {
+            handleCancelDelete();
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Resume Match?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this {matchToDelete?.score}% match from{' '}
+              {matchToDelete
+                ? new Date(matchToDelete.createdAt).toLocaleDateString(undefined, {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : ''}
+              ? This action is permanent and cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {deleteError && (
+            <Alert variant="error" className="mb-2">
+              <AlertCircle />
+              <AlertTitle>{deleteError}</AlertTitle>
+            </Alert>
+          )}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              disabled={isDeletingAny}
+              onClick={handleCancelDelete}
+            >
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isDeletingAny}
+              loading={isDeletingAny}
+              onClick={handleConfirmDelete}
+            >
+              {isDeletingAny ? 'Deleting…' : 'Delete match'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
