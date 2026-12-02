@@ -1,7 +1,9 @@
+
 // useFeedback.ts
 import { useEffect, useState } from "react";
-import type { Feedback } from "@interview/contracts";
-import { getFeedback } from "../../lib/api";
+import type { Feedback, Turn } from "@interview/contracts";
+import { getFeedback, getSessions, getTurns } from "../../lib/api";
+import type { HistorySession } from "../../types";
 
 const POLL_INTERVAL_MS = 3000;
 // After this long still pending, the screen says it is taking longer than usual.
@@ -51,4 +53,116 @@ export function useFeedback(sessionId: string | undefined, reloadKey = 0) {
   }, [sessionId, reloadKey]);
 
   return { feedback, error, isLongWait };
+}
+
+export interface UseTurnsResult {
+  turns: Turn[];
+  isLoading: boolean;
+  isError: boolean;
+  error: string | null;
+  status: "loading" | "success" | "error";
+}
+
+export function useTurns(sessionId: string | undefined): UseTurnsResult {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(Boolean(sessionId));
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadTurns(id: string) {
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const response = await getTurns(id);
+        if (cancelled) return;
+        if (response && response.success === false) {
+          throw new Error(response.message || "Unable to load transcript. Please try again.");
+        }
+        const data = response?.data ?? [];
+        const sorted = [...data].sort((a, b) => a.turnIndex - b.turnIndex);
+        setTurns(sorted);
+        setError(null);
+        setIsLoading(false);
+      } catch {
+        if (!cancelled) {
+          setError("Unable to load transcript. Please try again.");
+          setIsLoading(false);
+        }
+      }
+    }
+
+    if (sessionId) {
+      loadTurns(sessionId);
+    } else {
+      setIsLoading(false);
+      setTurns([]);
+      setError(null);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+
+  const isError = error !== null;
+  const status = isLoading ? "loading" : isError ? "error" : "success";
+
+  return { turns, isLoading, isError, error, status };
+}
+
+export interface UseSessionsHistoryResult {
+  sessions: HistorySession[];
+  isLoading: boolean;
+  error: string | null;
+}
+
+export function useSessionsHistory(sessionId: string | undefined): UseSessionsHistoryResult {
+  const [sessions, setSessions] = useState<HistorySession[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(Boolean(sessionId));
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadSessions() {
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const response = await getSessions();
+        if (cancelled) return;
+        if (response && response.success === false) {
+          throw new Error(response.message || "Unable to load previous interviews.");
+        }
+        setSessions(Array.isArray(response?.data) ? response.data : []);
+        setError(null);
+      } catch {
+        if (!cancelled) {
+          setSessions([]);
+          setError("Unable to load previous interviews for comparison.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    if (sessionId) {
+      loadSessions();
+    } else {
+      setIsLoading(false);
+      setSessions([]);
+      setError(null);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+
+  return { sessions, isLoading, error };
 }

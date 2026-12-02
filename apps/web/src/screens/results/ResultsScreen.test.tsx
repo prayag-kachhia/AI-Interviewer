@@ -10,6 +10,8 @@ import {
   deleteSession,
   getFeedback,
   getSession,
+  getSessions,
+  getTurns,
   retryFeedback,
   updateSessionKeep,
 } from "../../lib/api";
@@ -21,6 +23,8 @@ vi.mock("../../lib/api", () => ({
     success: true,
     data: { keep: false, turns: [] },
   }),
+  getSessions: vi.fn().mockResolvedValue({ success: true, data: [] }),
+  getTurns: vi.fn().mockResolvedValue({ success: true, data: [] }),
   retryFeedback: vi.fn(),
   deleteSession: vi.fn(),
   updateSessionKeep: vi.fn(),
@@ -44,6 +48,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.mocked(getFeedback).mockReset();
   vi.mocked(getSession).mockReset().mockResolvedValue({ success: true, data: { keep: false, turns: [] } as any });
+  vi.mocked(getSessions).mockReset().mockResolvedValue({ success: true, data: [] });
+  vi.mocked(getTurns).mockReset().mockResolvedValue({ success: true, data: [] });
   vi.mocked(retryFeedback).mockReset();
   vi.mocked(deleteSession).mockReset();
   vi.mocked(updateSessionKeep).mockReset();
@@ -1243,3 +1249,194 @@ test("given long rubric category names, renders responsive radar chart and full 
   expect(screen.getByText("Software Design & Architecture", { selector: "td" })).toBeInTheDocument();
   expect(screen.getByText("Technical Communication", { selector: "td" })).toBeInTheDocument();
 });
+
+test("compares category scores with the most recent previous eligible interview for the same role (FX-18)", async () => {
+  vi.mocked(getSession).mockResolvedValue({
+    success: true,
+    data: {
+      id: "s1",
+      userId: "u1",
+      role: "software-engineer",
+      status: "ENDED",
+      startedAt: "2026-11-20T10:00:00.000Z",
+      endedAt: "2026-11-20T10:15:00.000Z",
+      keep: false,
+    },
+  });
+
+  vi.mocked(getFeedback).mockResolvedValue({
+    sessionId: "s1",
+    status: "ready",
+    summary: "Strong progress.",
+    scores: [
+      { category: "Problem Solving", score: 4, comment: "Better", strengths: [], improvements: [], quote: "" },
+      { category: "Communication", score: 3, comment: "Rushed", strengths: [], improvements: [], quote: "" },
+      { category: "System Design", score: 4, comment: "Steady", strengths: [], improvements: [], quote: "" },
+      { category: "Coding", score: 5, comment: "Clean", strengths: [], improvements: [], quote: "" },
+    ],
+  });
+
+  vi.mocked(getSessions).mockResolvedValue({
+    success: true,
+    data: [
+      {
+        id: "s1",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-20T10:00:00.000Z",
+        endedAt: "2026-11-20T10:15:00.000Z",
+        feedbackStatus: "ready",
+        categoryScores: [{ category: "Problem Solving", score: 4 }],
+      },
+      {
+        id: "s-other-role",
+        userId: "u1",
+        role: "backend-developer",
+        status: "ENDED",
+        startedAt: "2026-11-19T10:00:00.000Z",
+        endedAt: "2026-11-19T10:15:00.000Z",
+        feedbackStatus: "ready",
+        categoryScores: [{ category: "Problem Solving", score: 1 }],
+      },
+      {
+        id: "s-failed",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-18T10:00:00.000Z",
+        endedAt: "2026-11-18T10:15:00.000Z",
+        feedbackStatus: "failed",
+        categoryScores: null,
+      },
+      {
+        id: "s-prev",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-15T10:00:00.000Z",
+        endedAt: "2026-11-15T10:15:00.000Z",
+        feedbackStatus: "ready",
+        categoryScores: [
+          { category: "Problem Solving", score: 3.5 },
+          { category: "Communication", score: 4 },
+          { category: "System Design", score: 4 },
+        ],
+      },
+    ],
+  });
+
+  const { container } = renderResults();
+
+  const section = await screen.findByTestId("compare-last-time-section");
+  expect(section).toBeInTheDocument();
+  expect(screen.getByText("Compare with Last Time")).toBeInTheDocument();
+
+  const psRow = await screen.findByTestId("compare-category-row-Problem Solving");
+  expect(psRow).toHaveTextContent("3.5");
+  expect(psRow).toHaveTextContent("4.0");
+  expect(psRow).toHaveTextContent("Improved (+0.5)");
+
+  const commRow = screen.getByTestId("compare-category-row-Communication");
+  expect(commRow).toHaveTextContent("4.0");
+  expect(commRow).toHaveTextContent("3.0");
+  expect(commRow).toHaveTextContent("Declined (-1.0)");
+
+  const sdRow = screen.getByTestId("compare-category-row-System Design");
+  expect(sdRow).toHaveTextContent("4.0");
+  expect(sdRow).toHaveTextContent("Unchanged");
+
+  const codingRow = screen.getByTestId("compare-category-row-Coding");
+  expect(codingRow).toHaveTextContent("5.0 / 5");
+  expect(codingRow).toHaveTextContent("No previous score");
+
+  expect(await axe(container)).toHaveNoViolations();
+});
+
+test("shows first-time interview message when no previous eligible session exists for the same role (FX-18)", async () => {
+  vi.mocked(getSession).mockResolvedValue({
+    success: true,
+    data: {
+      id: "s1",
+      userId: "u1",
+      role: "data-analyst",
+      status: "ENDED",
+      startedAt: "2026-11-20T10:00:00.000Z",
+      endedAt: "2026-11-20T10:15:00.000Z",
+      keep: false,
+    },
+  });
+
+  vi.mocked(getFeedback).mockResolvedValue({
+    sessionId: "s1",
+    status: "ready",
+    summary: "Good start.",
+    scores: [{ category: "SQL", score: 4, comment: "Solid", strengths: [], improvements: [], quote: "" }],
+  });
+
+  vi.mocked(getSessions).mockResolvedValue({
+    success: true,
+    data: [
+      {
+        id: "s-different-role",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-15T10:00:00.000Z",
+        endedAt: "2026-11-15T10:15:00.000Z",
+        feedbackStatus: "ready",
+        categoryScores: [{ category: "SQL", score: 3 }],
+      },
+    ],
+  });
+
+  renderResults();
+
+  expect(await screen.findByTestId("compare-last-time-empty")).toHaveTextContent(
+    "This is your first scored Data Analyst interview."
+  );
+});
+
+test("shows loading and error states gracefully for previous interview comparison (FX-18)", async () => {
+  vi.mocked(getSession).mockResolvedValue({
+    success: true,
+    data: {
+      id: "s1",
+      userId: "u1",
+      role: "software-engineer",
+      status: "ENDED",
+      startedAt: "2026-11-20T10:00:00.000Z",
+      endedAt: "2026-11-20T10:15:00.000Z",
+      keep: false,
+    },
+  });
+
+  vi.mocked(getFeedback).mockResolvedValue({
+    sessionId: "s1",
+    status: "ready",
+    summary: "Feedback loaded.",
+    scores: [{ category: "Problem Solving", score: 4, comment: "Good", strengths: [], improvements: [], quote: "" }],
+  });
+
+  let rejectSessions: (err: Error) => void = () => {};
+  const sessionsPromise = new Promise<any>((_, reject) => {
+    rejectSessions = reject;
+  });
+  vi.mocked(getSessions).mockReturnValue(sessionsPromise);
+
+  renderResults();
+
+  expect(await screen.findByTestId("compare-last-time-loading")).toHaveTextContent(
+    "Loading previous interview comparison…"
+  );
+
+  await act(async () => {
+    rejectSessions(new Error("Network error"));
+  });
+
+  expect(await screen.findByTestId("compare-last-time-error")).toHaveTextContent(
+    "Unable to load previous interviews for comparison."
+  );
+  expect(screen.getByText("Feedback loaded.")).toBeInTheDocument();
+});
+

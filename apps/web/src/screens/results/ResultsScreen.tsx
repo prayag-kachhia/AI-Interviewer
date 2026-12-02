@@ -19,7 +19,8 @@ import {
   retryFeedback,
   updateSessionKeep,
 } from "../../lib/api";
-import { useFeedback } from "./useFeedback";
+import { useFeedback, useSessionsHistory } from "./useFeedback";
+import { CompareLastTimeSection } from "./CompareLastTimeSection";
 import { PerAnswerFeedbackSection } from "./PerAnswerFeedbackSection";
 import { RubricRadarChart } from "./RubricRadarChart";
 import {
@@ -56,6 +57,11 @@ export function ResultsScreen() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const navigate = useNavigate();
   const { feedback, error: feedbackError, isLongWait } = useFeedback(sessionId, reloadKey);
+  const {
+    sessions: historySessions,
+    isLoading: sessionsLoading,
+    error: sessionsError,
+  } = useSessionsHistory(sessionId);
   const [keep, setKeep] = useState(false);
   const [keepLoading, setKeepLoading] = useState(true);
   const [keepError, setKeepError] = useState<string | null>(null);
@@ -63,6 +69,7 @@ export function ResultsScreen() {
   const [sessionLoading, setSessionLoading] = useState(true);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [turnsError, setTurnsError] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
@@ -72,6 +79,7 @@ export function ResultsScreen() {
     async function loadSession() {
       setSessionLoading(true);
       setTurnsError(null);
+      setSessionError(null);
       try {
         const response = await getSession(sessionId!);
         if (response && response.success === false) {
@@ -89,6 +97,7 @@ export function ResultsScreen() {
             setTurns(sortedTurns);
           } else {
             setTurns([]);
+            setSessionError("Unable to load session details for comparison.");
           }
           setTurnsError(null);
         }
@@ -96,6 +105,7 @@ export function ResultsScreen() {
         if (!cancelled) {
           setKeepError("Unable to load interview protection status.");
           setTurnsError("Unable to load transcript. Please try again.");
+          setSessionError("Unable to load session details for comparison.");
         }
       } finally {
         if (!cancelled) {
@@ -447,6 +457,15 @@ export function ResultsScreen() {
             </Card>
           </div>
 
+          <CompareLastTimeSection
+            currentSession={session}
+            currentSessionId={sessionId}
+            currentScores={feedback.scores}
+            sessions={historySessions}
+            isLoading={sessionLoading || sessionsLoading}
+            error={sessionError || sessionsError}
+          />
+
           {feedback.scores && feedback.scores.length > 0 && (
             <div className="space-y-4">
               <h2 className="heading text-xl text-foreground">
@@ -544,7 +563,7 @@ export function ResultsScreen() {
                 >
                   <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-muted-foreground">
                     <span>{formatSpeaker(turn.speaker)}</span>
-                    <span aria-hidden="true">•</span>
+                    <span aria-hidden="true">”¢</span>
                     <span>{formatElapsedTime(turn.timestampSec)}</span>
                   </div>
                   <div className="text-sm leading-relaxed text-foreground">{turn.text}</div>
