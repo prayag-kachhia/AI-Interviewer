@@ -70,7 +70,7 @@ A change in `packages/contracts` affects both apps, so the lead reviews it.
 | Sign-in | Supabase Auth | Email, Google and password reset without storing passwords ourselves |
 | Web | React 19 + Vite + Tailwind CSS v4 | One design system with three themes ([ADR-0011](adr/0011-design-system.md)) |
 | Voice | Gemini Live, browser speech fallback | Low latency; audio goes straight to Google ([ADR-0014](adr/0014-voice-transport.md)) |
-| Grading | Gemini (`gemini-3.8-flash`), structured JSON | Rubric scores that the code can validate |
+| Grading | Gemini (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`), structured JSON | Rubric scores that the code can validate |
 | Shared types | Zod in `packages/contracts` | One definition gives types and runtime checks in both apps |
 | Hosting | Cloud Run (API) + Firebase Hosting (web) | Pay only while used ([ADR-0015](adr/0015-scale-to-zero.md)) |
 

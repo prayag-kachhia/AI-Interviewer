@@ -29,8 +29,8 @@ The **AI Interviewer** platform provides realistic, spoken and typed technical m
               ┌───────────────────────┼───────────────────────┐
               ▼                       ▼                       ▼
     ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
-    │ Supabase Postgres│    │  Gemini 3.8 LLM  │    │ GitHub REST API  │
-    │ (Prisma 7 DB)    │    │ (Flash Services) │    │ (Public PRs/FR10)│
+    │ Supabase Postgres│    │  Gemini 4 / 3.8  │    │ GitHub REST API  │
+    │ (Prisma 7 DB)    │    │ (Hydrogen/Flash) │    │ (Public PRs/FR10)│
     └──────────────────┘    └──────────────────┘    └──────────────────┘
 ```
 
@@ -72,7 +72,7 @@ flowchart TB
 
     subgraph ExternalLayer ["External APIs (Google Gemini & GitHub)"]
         GeminiLive["Gemini Live (gemini-3.8-live)\nBidiGenerateContentConstrained\nWebSocket Audio (16kHz PCM In / 24kHz PCM Out)"]
-        GeminiFlash["Gemini Flash (gemini-3.8-flash)\nStructured JSON & Text\nResume Parse · Match · Next Question · Eval · Insights"]
+        GeminiFlash["Gemini 4 Hydrogen (gemini-4-hydrogen)\nFallback: gemini-3.8-flash · Structured JSON & Text\nResume Parse · Match · Next Question · Eval · Insights · GitHub"]
         GitHubAPI["GitHub REST API (api.github.com)\nSearch Public PRs · Repo Stars · PR Stats (FR-10)"]
     end
 
@@ -97,7 +97,7 @@ flowchart TB
 | **Database** | PostgreSQL on Supabase | ACID persistence with Prisma 7 (`pg` adapter), cascade deletions, turn uniqueness, and `FOR UPDATE SKIP LOCKED` job locking. |
 | **Worker Process** | `worker.ts` (in-process on Cloud Run) | Asynchronous consumer for `session.ended`, `insights.refresh`, `retention.purge`, and `github.analyze` jobs ([ADR-0013](adr/0013-job-queue.md), [ADR-0015](adr/0015-scale-to-zero.md)). |
 | **Live Speech** | Gemini 3.8 Live | Full-duplex real-time voice streaming with server-locked `systemInstruction` and instant barge-in cancellation. |
-| **Batch LLM** | Gemini 3.8 Flash | Resume extraction, resume-match grading (`FR-34`), fallback/typed next question, rubric evaluation (`60 s` timeout), and topic insights. |
+| **Batch LLM** | Gemini 4 Hydrogen (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`) | Resume extraction, resume-match grading (`FR-34`), fallback/typed next question, rubric evaluation (`60 s` timeout), GitHub PR summaries, and topic insights. |
 | **GitHub Integration** | `github.service.ts` + GitHub REST API | Verifies GitHub OAuth identity via Supabase Admin API and fetches external merged/public PR contributions for `FR-10`. |
 
 ---
@@ -293,7 +293,7 @@ sequenceDiagram
     DB-->>Worker: Claim job (id: job_456, type: "session.ended", sessionId: sess_123)
     Worker->>DB: SELECT session + turns ORDER BY turnIndex ASC
     DB-->>Worker: Full transcript turns
-    Worker->>Flash: evaluateTranscript(turns, roleRubric, jobContext) [timeout: 60s, gemini-3.8-flash]
+    Worker->>Flash: evaluateTranscript(turns, roleRubric, jobContext) [timeout: 60s, gemini-4-hydrogen -> gemini-3.8-flash]
     Flash-->>Worker: Structured JSON { summary, scores, perAnswer } + usageMetadata
     Worker->>DB: UPSERT feedback (status='ready', summary, scores, usage)
     Worker->>DB: UPDATE jobs SET status='completed'
@@ -436,7 +436,7 @@ flowchart TD
     F -->|"No (scanned image PDF)"| D
 
     F -->|"Yes"| G{"Valid GEMINI_API_KEY configured?"}
-    G -->|"Yes"| H["Call Gemini 3.8 Flash JSON schema parser"]
+    G -->|"Yes"| H["Call Gemini 4 Hydrogen JSON schema parser (fallback: 3.8 Flash)"]
     H --> I{"Valid JSON & CandidateProfile schema?"}
     I -->|"Yes"| J["Mark source = 'ai'"]
     I -->|"No (timeout/API/schema error)"| K["Fallback: heuristic.service.ts rules & regexes"]
@@ -451,7 +451,7 @@ flowchart TD
 
     P -.->|"Optional: Compare against JD (FR-34)"| Q["POST /api/resume/:id/matches { jobDescription }"]
     Q --> R["Validate JD (1..4000 chars) & verify resume ownership (404 if unowned)"]
-    R --> S["Call Gemini 3.8 Flash Resume Match (15s timeout)"]
+    R --> S["Call Gemini 4 Hydrogen Resume Match (30s timeout, fallback: 3.8 Flash)"]
     S --> T{"Valid JSON & 4 categories?"}
     T -->|"Yes"| U["Compute weighted score via calculateResumeMatchOverallScore() (source='ai')"]
     T -->|"No (error/timeout/missing key)"| V["Fallback: scoreKeywordResumeMatch() (source='keywords')"]
@@ -471,7 +471,7 @@ flowchart TD
     C -->|"No"| D["Sleep IDLE_POLL_MS (1s) & repeat"]
     C -->|"Yes ('session.ended')"| E["Load Session + ordered Turns (turnIndex ASC)"]
 
-    E --> F["Call evaluateTranscript() [Gemini 3.8 Flash, 60s timeout]"]
+    E --> F["Call evaluateTranscript() [Gemini 4 Hydrogen, 60s timeout, fallback: 3.8 Flash]"]
     F --> G{"Candidate answers present & valid rubric/JSON?"}
     G -->|"Yes"| H["Merge token usage (nextQuestion + evaluator)"]
     H --> I["Upsert Feedback (status='ready', summary, scores, perAnswer, usage)"]

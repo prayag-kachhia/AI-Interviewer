@@ -23,7 +23,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 | **Candidate** | Primary (Human) | Student preparing for technical campus placements. Signs up/in, manages resume & GitHub context, configures & completes voice or typed mock interviews, reviews structured feedback/history, follows improvement roadmaps, and exports/deletes personal data. |
 | **Platform Owner** | Primary (Human) | Project team operator listed in `ADMIN_EMAILS`. Reviews aggregated platform usage metrics, role score averages, and Gemini token/cost summaries (`/admin`), and oversees retention policy enforcement. |
 | **Supabase Auth & Postgres** | Secondary (`«system»`) | Manages candidate authentication (email/password, 6-digit email OTP, Google & GitHub OAuth, password-reset email links, admin user deletion) and hosts persistent relational storage (`users`, `resumes`, `sessions`, `turns`, `feedback`, `jobs`, `improvement_plans`, `github_profiles`, `resume_matches`). |
-| **Gemini AI (Live & 3.8 Flash)** | Secondary (`«system»`) | External LLM platform: `gemini-3.8-live` powers full-duplex WebSocket spoken interviews (via ephemeral tokens), while `gemini-3.8-flash` handles resume analysis, fallback/typed next-question generation, transcript rubric evaluation, improvement guide generation, and resume-vs-JD matching. |
+| **Gemini AI (Live & Hydrogen/Flash)** | Secondary (`«system»`) | External LLM platform: `gemini-3.8-live` powers full-duplex WebSocket spoken interviews (via ephemeral tokens), while `gemini-4-hydrogen` (with automatic fallback to `gemini-3.8-flash`) handles resume analysis, fallback/typed next-question generation, transcript rubric evaluation, improvement guide generation, GitHub PR summarization, and resume-vs-JD matching. |
 | **GitHub REST API** | Secondary (`«system»`) | Public GitHub API queried server-side (`github.service.ts`) after verified GitHub OAuth login to retrieve public repository names, descriptions, star counts, and recent PR/contribution context. |
 
 ---
@@ -121,14 +121,14 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 
 ### UC-04: Upload & Analyze Resume PDF
 - **FR IDs Covered:** FR-08 *(and prepares context for FR-09)*
-- **Actors:** Candidate (Primary), Gemini AI (`gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
+- **Actors:** Candidate (Primary), Gemini AI (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
 - **Preconditions:** Candidate is signed in and on `/dashboard` (or uploads from profile/setup context). Candidate has a valid PDF resume file ≤ 5 MB.
 - **Postconditions:** Extracted PDF text and validated `CandidateProfile` JSON are stored in the `resumes` table; candidate's parsed profile summary (`skills`, `projects`, `experience`, `education`) is displayed. Raw PDF binary is discarded from memory and not stored.
 - **Main Flow:**
   1. Candidate selects a PDF file via the resume uploader (`Dashboard.tsx`) and submits.
   2. Browser uploads multipart form data to `POST /api/resume/analyze`.
   3. `resume.ts` + `pdf.service.ts` extracts plain text in memory (`pdf-parse`).
-  4. `gemini.service.ts` prompts `gemini-3.8-flash` (`getResumeAnalysisPrompt`) to evaluate `looksLikeResume` and extract structured fields validated against `CandidateProfile`.
+  4. `gemini.service.ts` prompts `gemini-4-hydrogen` (fallback `gemini-3.8-flash`) (`getResumeAnalysisPrompt`) to evaluate `looksLikeResume` and extract structured fields validated against `CandidateProfile`.
   5. System persists the `Resume` row (`rawText`, JSON `parsedProfile`) and returns `{ profile, source: 'ai' }` (`200 OK`).
 - **Alternate Flows:**
   - **A1 (Missing file or non-PDF upload):** `POST /api/resume/analyze` rejects with HTTP `400`.
@@ -140,13 +140,13 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 
 ### UC-05: Match Resume Against Job Description
 - **FR IDs Covered:** FR-34
-- **Actors:** Candidate (Primary), Gemini AI (`gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
+- **Actors:** Candidate (Primary), Gemini AI (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
 - **Preconditions:** Candidate is authenticated and has at least one uploaded resume (`Resume` row) plus target job description text (1–4,000 characters).
 - **Postconditions:** A `ResumeMatch` record containing an overall fit score (0–100), 4 weighted category scores (*Skills match*, *Experience relevance*, *Keyword coverage*, *Education & credentials*), missing keywords, strengths, gaps, and suggestions is stored and returned.
 - **Main Flow:**
   1. Candidate submits a job description (and optional company/title) for their resume via `POST /api/resume/:id/matches` (validated by `CreateResumeMatchInput`).
   2. API verifies resume ownership (`getUserResourceOr404` -> `404` if another user's resume).
-  3. `resume-match.service.ts` sends prompt-hardened resume data + JD data to `gemini-3.8-flash`.
+  3. `resume-match.service.ts` sends prompt-hardened resume data + JD data to `gemini-4-hydrogen` (fallback `gemini-3.8-flash`).
   4. API computes weighted overall score (`calculateResumeMatchOverallScore`), stores `ResumeMatch` row, and returns `{ match, source: 'ai' }`.
   5. Candidate can list saved matches (`GET /api/resume/:id/matches`) or delete one (`DELETE /api/resume/:id/matches/:matchId`).
 - **Alternate Flows:**
@@ -218,7 +218,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 
 ### UC-09: Conduct Voice Mock Interview
 - **FR IDs Covered:** FR-09, FR-12, FR-13, FR-14, FR-15, FR-16, FR-17 *(also relates to NFR-01, NFR-02, NFR-05, NFR-09)*
-- **Actors:** Candidate (Primary), Gemini AI (`gemini-3.8-live` / `gemini-3.8-flash` fallback) (Secondary), Supabase Postgres (Secondary)
+- **Actors:** Candidate (Primary), Gemini AI (`gemini-3.8-live` / `gemini-4-hydrogen` fallback) (Secondary), Supabase Postgres (Secondary)
 - **Preconditions:** A `LIVE` voice-mode session exists and candidate is in `/interview/:sessionId` with microphone permission.
 - **Postconditions:** Real-time spoken interview runs across 3 progression phases (warm-up, deep-dive, pressure-test, with 2-minute wrap-up cue); every AI and candidate turn is persisted sequentially to Postgres (`turns`) via `POST /api/sessions/:id/turns`.
 - **Main Flow:**
@@ -230,7 +230,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
   6. If candidate interrupts mid-question (barge-in, FR-14), `PlaybackQueue` halts immediately, flushes the partial AI turn, and processes the candidate's spoken answer.
   7. When ≤ 2 minutes remain (`WRAP_UP_THRESHOLD_SECONDS = 120`), `WRAP_UP_CUE` is sent so AI transitions into closing remarks.
 - **Alternate Flows:**
-  - **A1 (Gemini Live token/WebSocket failure):** Room disconnects Live adapter and automatically switches to `BrowserWebSpeechVoiceAdapter` + `POST /api/sessions/:id/next-question` (`interviewer.service.ts` on `gemini-3.8-flash`).
+  - **A1 (Gemini Live token/WebSocket failure):** Room disconnects Live adapter and automatically switches to `BrowserWebSpeechVoiceAdapter` + `POST /api/sessions/:id/next-question` (`interviewer.service.ts` on `gemini-4-hydrogen`, fallback `gemini-3.8-flash`).
   - **A2 (Transient Live drop / `GoAway` message):** `GeminiLiveVoiceAdapter` attempts up to 3 automatic reconnects using its session resumption handle, emitting `RECONNECTING`.
   - **A3 (Both Live and Browser Speech fail):** `VoiceFailureCard` offers **Retry**, **Type instead** (switches session into **UC-10**), or **End Interview**.
   - **A4 (Candidate mutes/unmutes mic or clicks "Type instead" mid-session):** Mute halts audio capture and thinking-silence timer; **Type instead** disconnects adapters cleanly and switches to typed answer input.
@@ -240,20 +240,20 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 
 ### UC-10: Conduct Typed Mock Interview
 - **FR IDs Covered:** FR-09, FR-13, FR-15, FR-16, FR-17, FR-30
-- **Actors:** Candidate (Primary), Gemini AI (`gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
+- **Actors:** Candidate (Primary), Gemini AI (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
 - **Preconditions:** Session exists with `mode = 'typed'` (or candidate switched dynamically via **Type instead**), `status = 'LIVE'`, and candidate is in `/interview/:sessionId`.
 - **Postconditions:** Candidate completes a full interview without microphone/audio hardware; all AI and candidate turns are saved sequentially in Postgres (`turns`).
 - **Main Flow:**
   1. `useInterview.ts` detects `mode === 'typed'` and skips microphone/AudioWorklet/Gemini Live initialization.
   2. Because `turns` is empty on start, the hook calls `POST /api/sessions/:id/next-question`.
-  3. Server calls `briefingFor(session)` and `interviewer.service.ts` (`gemini-3.8-flash`), persists the opening AI turn in Postgres, and returns it for display in `InterviewerCard` & `TranscriptPanel`.
+  3. Server calls `briefingFor(session)` and `interviewer.service.ts` (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`), persists the opening AI turn in Postgres, and returns it for display in `InterviewerCard` & `TranscriptPanel`.
   4. Candidate types their response in `TypedAnswerBox` (up to 4,000 chars) and clicks **Submit Answer** (or presses submit shortcut).
   5. Web app posts candidate turn via `POST /api/sessions/:id/turns`, then calls `POST /api/sessions/:id/next-question`.
   6. Server includes full session transcript + briefing context to generate the next tailored follow-up (or closing wrap-up when `remainingSeconds <= 120`).
 - **Alternate Flows:**
   - **A1 (Session reloaded mid-interview with unanswered AI turn):** Hook displays existing `lastAi.text` without generating a duplicate opening question.
   - **A2 (Client submits empty whitespace or >4,000 chars):** Submit button remains disabled for empty input; API rejects >4,000 chars with HTTP `400`.
-  - **A3 (`gemini-3.8-flash` times out >15s):** API returns HTTP `503` (`InterviewerTimeoutError`); UI shows inline error banner without losing previously saved turns.
+  - **A3 (`gemini-4-hydrogen` and fallback `gemini-3.8-flash` time out >15s):** API returns HTTP `503` (`InterviewerTimeoutError`); UI shows inline error banner without losing previously saved turns.
 
 ---
 
@@ -281,7 +281,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 
 ### UC-12: Generate & Retry Structured Rubric Feedback
 - **FR IDs Covered:** FR-20, FR-21, FR-23 *(and NFR-03, NFR-04)*
-- **Actors:** Candidate *(triggers via UC-11 / Retry button)*, Gemini AI (`gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
+- **Actors:** Candidate *(triggers via UC-11 / Retry button)*, Gemini AI (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
 - **Preconditions:** A `session.ended` job exists for an `ENDED` session.
 - **Postconditions:**
   - *Success:* `Feedback` record is saved with `status = 'ready'`, overall summary, per-category scores (`1–5`, comment, strengths, improvements, verbatim candidate quote), per-answer feedback breakdown, and Gemini token `usage` metrics; an `insights.refresh` job is queued.
@@ -289,7 +289,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 - **Main Flow:**
   1. `worker.ts` polls `jobs` using `SELECT ... FOR UPDATE SKIP LOCKED` and claims the `session.ended` job.
   2. `feedback.service.ts` loads the session's `turns` and delegates to `evaluator.service.ts`.
-  3. If candidate turns exist, `buildEvaluationPrompt` loads the role-specific rubric (`rubrics.ts`), STAR behavioral guidance (for behavioral questions only), technical/communication separation rules, and difficulty expectations, then invokes `gemini-3.8-flash` with structured JSON schema (`60s` timeout).
+  3. If candidate turns exist, `buildEvaluationPrompt` loads the role-specific rubric (`rubrics.ts`), STAR behavioral guidance (for behavioral questions only), technical/communication separation rules, and difficulty expectations, then invokes `gemini-4-hydrogen` (fallback `gemini-3.8-flash`) with structured JSON schema (`60s` timeout).
   4. Response is validated by Zod; `Feedback` is saved as `'ready'`, `usage` metadata is recorded, and `insights.refresh` is enqueued (`sessionId` / `userId`).
   5. Meanwhile, `ResultsScreen.tsx` (`useFeedback.ts`) automatically polls `GET /api/sessions/:id/feedback` every few seconds while `status === 'pending'`, displaying a preparation state until feedback renders automatically without manual reload (FR-23).
 - **Alternate Flows:**
@@ -340,11 +340,11 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 
 ### UC-15: View & Track Personal Improvement Guide
 - **FR IDs Covered:** Builds on FR-20, FR-21, FR-22 *(personalised recurring weaknesses & roadmap delivered in Sprint 4–5: V-2..V-7)*
-- **Actors:** Candidate (Primary), Gemini AI (`gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
+- **Actors:** Candidate (Primary), Gemini AI (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`) (Secondary), Supabase Postgres (Secondary)
 - **Preconditions:** Candidate has completed one or more evaluated interview sessions (triggering `insights.refresh`), and navigates to `/guide` (`GuidePage.tsx`).
 - **Postconditions:** Candidate reviews recurring weaknesses, curated learning resources (`resources.ts`), and action roadmap items; toggled checklist completions persist in `ImprovementPlan`.
 - **Main Flow:**
-  1. Following feedback generation (**UC-12**), `worker.ts` runs `insights.refresh`: `insights.service.ts` analyzes recent feedback scores/improvements via `gemini-3.8-flash` (with heuristic topic aggregation) and updates the candidate's `ImprovementPlan` row.
+  1. Following feedback generation (**UC-12**), `worker.ts` runs `insights.refresh`: `insights.service.ts` analyzes recent feedback scores/improvements via `gemini-4-hydrogen` (fallback `gemini-3.8-flash`, with heuristic topic aggregation) and updates the candidate's `ImprovementPlan` row.
   2. Candidate opens `/guide`; browser fetches `GET /api/insights`.
   3. Page displays recurring weak topics, prioritized study roadmap steps, and curated learning resources.
   4. Candidate checks/unchecks a roadmap action item (`PATCH /api/insights/progress` with `{ actionId, completed }`); UI updates optimistically and persists progress.

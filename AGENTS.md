@@ -68,7 +68,8 @@ bun run --filter @interview/web e2e           # end-to-end test (see docs/guides
   `prisma migrate dev` or `prisma migrate reset` against the shared Supabase database**; create
   migrations against a local Postgres (see `docs/guides/local-setup.md`).
 - Never commit `.env` files, `dist/`, `node_modules/` or database files.
-- Gemini models: feedback, resume, insights and the next-question endpoint use `gemini-3.8-flash`;
+- Gemini models: feedback, resume, insights, GitHub PR summarization, and the next-question endpoint
+  use `gemini-4-hydrogen` with automatic single fallback to `GEMINI_FALLBACK_MODEL` (`gemini-3.8-flash`);
   Gemini Live must use `gemini-3.8-live`. Production pins them in `.github/workflows/deploy.yml`,
   whose `--set-env-vars` replaces every variable on each deploy.
 - Add or update tests for what you change. Run `bun run typecheck` and `bun run test` before finishing.

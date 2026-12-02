@@ -1,8 +1,12 @@
 // The only file that calls the evaluation LLM. Given a transcript and a
 // role, it returns written feedback scored against that role's rubric.
-import { GoogleGenAI, Type, type Schema } from '@google/genai';
+import { Type, type Schema } from '@google/genai';
 import { z } from 'zod';
 import { FeedbackScore, PerAnswerFeedback, ROLES, type TurnSpeaker } from '@interview/contracts';
+import {
+  DEFAULT_GEMINI_TEXT_MODEL,
+  generateTextWithFallback,
+} from './gemini-client';
 import {
   getRubric,
   DIFFICULTY_AWARE_PRINCIPLE,
@@ -19,7 +23,7 @@ import {
 export const EVALUATION_TIMEOUT_MS = 60_000;
 // A pinned model, not the moving `gemini-flash-latest` alias, so scores don't drift when
 // Google swaps the model behind the alias.
-const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_MODEL = DEFAULT_GEMINI_TEXT_MODEL;
 
 export interface TranscriptTurn {
   speaker: TurnSpeaker;
@@ -47,11 +51,13 @@ const Evaluation = z.object({
 });
 export type Evaluation = z.infer<typeof Evaluation> & {
   usageMetadata?: EvaluationUsageMetadata;
+  modelUsed?: string;
 };
 
 export interface GenerateResult {
   text: string;
   usageMetadata?: EvaluationUsageMetadata;
+  modelUsed?: string;
 }
 
 export interface EvaluatorOptions {
@@ -212,32 +218,21 @@ async function generateWithGemini(
   categories: string[],
   timeoutMs: number
 ): Promise<GenerateResult> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured');
-  }
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: timeoutMs } });
-  const response = await ai.models.generateContent({
+  const result = await generateTextWithFallback({
+    service: 'evaluator',
     model: process.env.GEMINI_EVAL_MODEL?.trim() || DEFAULT_MODEL,
     contents: prompt,
     config: {
       responseMimeType: 'application/json',
       responseSchema: evaluationSchema(categories),
       temperature: 0.2,
-      // Cancels the HTTP request itself when the time is up, not just our wait for it.
-      abortSignal: AbortSignal.timeout(timeoutMs),
     },
+    timeoutMs,
   });
   return {
-    text: response.text ?? '',
-    usageMetadata: response.usageMetadata
-      ? {
-        promptTokenCount: response.usageMetadata.promptTokenCount,
-        candidatesTokenCount: response.usageMetadata.candidatesTokenCount,
-        thoughtsTokenCount: response.usageMetadata.thoughtsTokenCount,
-        totalTokenCount: response.usageMetadata.totalTokenCount,
-      }
-      : undefined,
+    text: result.text,
+    usageMetadata: result.usageMetadata,
+    modelUsed: result.modelUsed,
   };
 }
 
@@ -448,5 +443,6 @@ export async function evaluateTranscript(
   return {
     ...evaluation,
     ...(usageMetadata ? { usageMetadata } : {}),
+    ...(result.modelUsed ? { modelUsed: result.modelUsed } : {}),
   };
 }

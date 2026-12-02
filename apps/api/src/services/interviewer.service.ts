@@ -1,12 +1,15 @@
-import { GoogleGenAI } from '@google/genai';
 import { AppError } from '../errors';
 import { getOwnedSession, addTurn, listTurns, SessionEndedError } from './session.service';
 import { briefingFor, type BriefingOptions } from './briefing.service';
 import type { EvaluationUsageMetadata } from './evaluator.service';
 import { recordNextQuestionUsage } from './feedback.service';
+import {
+  DEFAULT_GEMINI_TEXT_MODEL,
+  generateTextWithFallback,
+} from './gemini-client';
 
 export const NEXT_QUESTION_TIMEOUT_MS = 15_000;
-const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_MODEL = DEFAULT_GEMINI_TEXT_MODEL;
 
 export function getInterviewerModel(env: NodeJS.ProcessEnv = process.env): string {
   return (
@@ -25,6 +28,7 @@ export class InterviewerTimeoutError extends AppError {
 export interface GenerateQuestionResult {
   text: string;
   usageMetadata?: EvaluationUsageMetadata;
+  modelUsed?: string;
 }
 
 export interface NextQuestionOptions {
@@ -70,36 +74,23 @@ ${
 }
 
 async function callGemini(prompt: string, timeoutMs: number): Promise<GenerateQuestionResult> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured');
-  }
-
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: timeoutMs } });
   const model = getInterviewerModel();
 
   try {
-    const response = await ai.models.generateContent({
+    const result = await generateTextWithFallback({
+      service: 'interviewer',
       model,
       contents: prompt,
       config: {
         temperature: 0.7,
-        abortSignal: AbortSignal.timeout(timeoutMs),
       },
+      timeoutMs,
     });
 
-    const usageMetadata: EvaluationUsageMetadata | undefined = response.usageMetadata
-      ? {
-          promptTokenCount: response.usageMetadata.promptTokenCount,
-          candidatesTokenCount: response.usageMetadata.candidatesTokenCount,
-          thoughtsTokenCount: response.usageMetadata.thoughtsTokenCount,
-          totalTokenCount: response.usageMetadata.totalTokenCount,
-        }
-      : undefined;
-
     return {
-      text: response.text ?? '',
-      ...(usageMetadata ? { usageMetadata } : {}),
+      text: result.text,
+      ...(result.usageMetadata ? { usageMetadata: result.usageMetadata } : {}),
+      modelUsed: result.modelUsed,
     };
   } catch (err) {
     // The abort signal rejects with a TimeoutError or AbortError once the time is up.
@@ -157,6 +148,10 @@ export async function generateNextQuestion(
     typeof rawResponse === 'object' && rawResponse !== null
       ? rawResponse.usageMetadata
       : undefined;
+  const modelUsed =
+    typeof rawResponse === 'object' && rawResponse !== null
+      ? rawResponse.modelUsed
+      : undefined;
 
   const questionText = rawQuestion
     .trim()
@@ -170,7 +165,11 @@ export async function generateNextQuestion(
 
   if (usageMetadata) {
     try {
-      await recordNextQuestionUsage(sessionId, usageMetadata);
+      if (modelUsed) {
+        await recordNextQuestionUsage(sessionId, usageMetadata, modelUsed);
+      } else {
+        await recordNextQuestionUsage(sessionId, usageMetadata);
+      }
     } catch (err) {
       console.warn(
         `[interviewer.service] Failed to record next-question token usage for session ${sessionId}: ${(err as Error).message}`

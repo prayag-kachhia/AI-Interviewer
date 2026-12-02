@@ -347,7 +347,7 @@ describe('RJ-15 — Resume Match: Gemini Grading and API (FR-34, Issue #293)', (
             httpOptions: { timeout: 30_000 },
           })
         );
-        expect(timeoutSpy).toHaveBeenCalledWith(30_000);
+        expect(timeoutSpy).toHaveBeenCalledWith(18_000);
       } finally {
         timeoutSpy.mockRestore();
       }

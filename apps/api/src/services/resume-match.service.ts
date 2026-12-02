@@ -1,4 +1,4 @@
-import { GoogleGenAI, type Schema } from '@google/genai';
+import { type Schema } from '@google/genai';
 import { z } from 'zod';
 import {
   calculateResumeMatchOverallScore,
@@ -6,6 +6,10 @@ import {
   ResumeMatchResult,
 } from '@interview/contracts';
 import { scoreKeywordResumeMatch } from './resume-match.keywords';
+import {
+  DEFAULT_GEMINI_TEXT_MODEL,
+  generateTextWithFallback,
+} from './gemini-client';
 
 /**
  * Maximum character limit for resume text sent to Gemini.
@@ -151,30 +155,20 @@ async function generateWithGemini(
   prompt: string,
   timeoutMs: number
 ): Promise<{ text: string }> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const isPlaceholderKey =
-    !apiKey || apiKey === 'AIzaSy...' || (apiKey.startsWith('AIzaSy...') && apiKey.length < 20);
-
-  if (isPlaceholderKey) {
-    throw new Error('GEMINI_API_KEY is not configured or is placeholder');
-  }
-
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: timeoutMs } });
-  const model = process.env.GEMINI_RESUME_MODEL?.trim() || 'gemini-3.8-flash';
-
-  const response = await ai.models.generateContent({
-    model,
+  const result = await generateTextWithFallback({
+    service: 'resume-match',
+    model: process.env.GEMINI_RESUME_MODEL?.trim() || DEFAULT_GEMINI_TEXT_MODEL,
     contents: prompt,
     config: {
       responseMimeType: 'application/json',
       responseSchema: resumeMatchSchema,
       temperature: 0.2,
-      abortSignal: AbortSignal.timeout(timeoutMs),
     },
+    timeoutMs,
   });
 
   return {
-    text: response.text ?? '',
+    text: result.text,
   };
 }
 

@@ -1,8 +1,12 @@
-import { GoogleGenAI, Type, type Schema } from '@google/genai';
+import { Type, type Schema } from '@google/genai';
 import { z } from 'zod';
 import type { ImprovementPlan, Job, Prisma } from '../generated/prisma/client';
 import prisma from '../db';
 import { NotFoundError } from '../errors';
+import {
+  DEFAULT_GEMINI_TEXT_MODEL,
+  generateTextWithFallback,
+} from './gemini-client';
 import {
   isValidResourceId,
   getResourcesByTopic,
@@ -238,7 +242,7 @@ export interface InsightsOptions {
 }
 
 export const INSIGHTS_TIMEOUT_MS = 15_000;
-const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_MODEL = DEFAULT_GEMINI_TEXT_MODEL;
 
 export function topicInsightsSchema(): Schema {
   return {
@@ -361,12 +365,8 @@ async function generateWithGemini(
   prompt: string,
   timeoutMs: number
 ): Promise<GenerateResult> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured');
-  }
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: timeoutMs } });
-  const response = await ai.models.generateContent({
+  const result = await generateTextWithFallback({
+    service: 'insights',
     model:
       process.env.GEMINI_INSIGHTS_MODEL?.trim() ||
       process.env.GEMINI_EVAL_MODEL?.trim() ||
@@ -376,11 +376,11 @@ async function generateWithGemini(
       responseMimeType: 'application/json',
       responseSchema: topicInsightsSchema(),
       temperature: 0.2,
-      abortSignal: AbortSignal.timeout(timeoutMs),
     },
+    timeoutMs,
   });
   return {
-    text: response.text ?? '',
+    text: result.text,
   };
 }
 

@@ -323,8 +323,8 @@ describe('interviewer.service', () => {
       expect(getInterviewerModel({ GEMINI_EVAL_MODEL: 'gemini-3.5-flash' })).toBe('gemini-3.5-flash');
     });
 
-    it('falls back to gemini-3.8-flash when neither env var is set', () => {
-      expect(getInterviewerModel({})).toBe('gemini-3.8-flash');
+    it('falls back to gemini-4-hydrogen when neither env var is set', () => {
+      expect(getInterviewerModel({})).toBe('gemini-4-hydrogen');
     });
 
     it('passes GEMINI_INTERVIEWER_MODEL to GoogleGenAI.models.generateContent when calling Gemini', async () => {
