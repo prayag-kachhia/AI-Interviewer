@@ -1437,3 +1437,94 @@ test("shows loading and error states gracefully for previous interview compariso
   expect(screen.getByText("Feedback loaded.")).toBeInTheDocument();
 });
 
+
+test("View previous results clears stale feedback and session data while loading the previous interview (FX-18)", async () => {
+  const currentSession = {
+    id: "s1",
+    userId: "u1",
+    role: "software-engineer",
+    status: "ENDED" as const,
+    startedAt: "2026-11-20T10:00:00.000Z",
+    endedAt: "2026-11-20T10:15:00.000Z",
+    keep: true,
+    turns: [
+      {
+        id: "turn-current",
+        sessionId: "s1",
+        speaker: "AI" as const,
+        text: "This transcript belongs to the current interview.",
+        timestampSec: 10,
+        turnIndex: 0,
+        createdAt: "2026-11-20T10:00:10.000Z",
+      },
+    ],
+  };
+
+  // Keep the destination requests unresolved so we can inspect the intermediate state.
+  // React Router reuses ResultsScreen when only :sessionId changes.
+  const pendingSession = new Promise<never>(() => {});
+  const pendingFeedback = new Promise<never>(() => {});
+
+  vi.mocked(getSession).mockImplementation((id) =>
+    id === "s1"
+      ? Promise.resolve({ success: true, data: currentSession })
+      : pendingSession
+  );
+  vi.mocked(getFeedback).mockImplementation((id) =>
+    id === "s1"
+      ? Promise.resolve({
+          sessionId: "s1",
+          status: "ready",
+          summary: "Current interview feedback must disappear.",
+          scores: [
+            { category: "Coding", score: 5, comment: "Strong", strengths: [], improvements: [], quote: "" },
+          ],
+        })
+      : pendingFeedback
+  );
+  vi.mocked(getSessions).mockResolvedValue({
+    success: true,
+    data: [
+      {
+        id: "s1",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-20T10:00:00.000Z",
+        endedAt: "2026-11-20T10:15:00.000Z",
+        feedbackStatus: "ready",
+        categoryScores: [{ category: "Coding", score: 5 }],
+      },
+      {
+        id: "s-prev",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-15T10:00:00.000Z",
+        endedAt: "2026-11-15T10:15:00.000Z",
+        feedbackStatus: "ready",
+        categoryScores: [{ category: "Coding", score: 3 }],
+      },
+    ],
+  });
+
+  renderResults();
+
+  expect(await screen.findByText("Current interview feedback must disappear.")).toBeInTheDocument();
+  expect(await screen.findByText("This transcript belongs to the current interview.")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Unkeep interview" })).toBeInTheDocument();
+
+  fireEvent.click(await screen.findByRole("link", { name: /View previous results/i }));
+
+  await waitFor(() => {
+    expect(getSession).toHaveBeenCalledWith("s-prev");
+    expect(getFeedback).toHaveBeenCalledWith("s-prev");
+  });
+
+  expect(screen.queryByText("Current interview feedback must disappear.")).not.toBeInTheDocument();
+  expect(screen.queryByText("This transcript belongs to the current interview.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Coding:")).not.toBeInTheDocument();
+  expect(screen.getByText("Loading transcript…")).toBeInTheDocument();
+  expect(screen.getByTestId("stat-questions-asked")).toHaveTextContent("Loading…");
+  expect(screen.getByRole("button", { name: "Updating…" })).toBeDisabled();
+});

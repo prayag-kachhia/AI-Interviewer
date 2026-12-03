@@ -1,5 +1,5 @@
 // useFeedback.ts
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Feedback } from "@interview/contracts";
 import { getFeedback, getSessions } from "../../lib/api";
 import type { HistorySession } from "../../types";
@@ -12,10 +12,16 @@ const LONG_WAIT_MS = 60_000;
 // sessionId is undefined only before the results screen redirects away; the hook then does nothing.
 export function useFeedback(sessionId: string | undefined, reloadKey = 0) {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const previousSessionId = useRef(sessionId);
   const [error, setError] = useState<string | null>(null);
   const [isLongWait, setIsLongWait] = useState(false);
 
   useEffect(() => {
+    // Reset feedback only when navigating to another session, not when retrying.
+    if (previousSessionId.current !== sessionId) {
+      previousSessionId.current = sessionId;
+      setFeedback(null);
+    }
     if (!sessionId) return;
     const id = sessionId;
     let cancelled = false;
@@ -69,6 +75,7 @@ export function useSessionsHistory(sessionId: string | undefined): UseSessionsHi
     let cancelled = false;
 
     async function loadSessions() {
+      setSessions([]);
       setIsLoading(true);
       setError(null);
 
@@ -107,3 +114,4 @@ export function useSessionsHistory(sessionId: string | undefined): UseSessionsHi
 
   return { sessions, isLoading, error };
 }
+

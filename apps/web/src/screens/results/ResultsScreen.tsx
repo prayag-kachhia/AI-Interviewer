@@ -77,9 +77,19 @@ export function ResultsScreen() {
     let cancelled = false;
 
     async function loadSession() {
+      // The route can change while ResultsScreen remains mounted.
+      // Clear the previous interview before requesting the new session.
+      setSession(null);
+      setTurns([]);
+      setKeep(false);
+      setKeepLoading(true);
+      setKeepError(null);
       setSessionLoading(true);
       setTurnsError(null);
       setSessionError(null);
+      setDownloadError(null);
+      setRetryError(null);
+      setDeleteError(null);
       try {
         const response = await getSession(sessionId!);
         if (response && response.success === false) {
@@ -563,7 +573,7 @@ export function ResultsScreen() {
                 >
                   <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-muted-foreground">
                     <span>{formatSpeaker(turn.speaker)}</span>
-                    <span aria-hidden="true">”¢</span>
+                    <span aria-hidden="true">·</span>
                     <span>{formatElapsedTime(turn.timestampSec)}</span>
                   </div>
                   <div className="text-sm leading-relaxed text-foreground">{turn.text}</div>
@@ -596,3 +606,4 @@ export function ResultsScreen() {
     </div>
   );
 }
+
