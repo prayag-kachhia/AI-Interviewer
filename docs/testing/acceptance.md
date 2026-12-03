@@ -1,6 +1,50 @@
 # Acceptance Testing (`TS-7`)
 
-> **Update, 3 Dec 2026, at `fe2c460`:** This file is still the 2 Dec baseline recorded at `e8c7604`. No story has been re-run since, so every status in §D–§F is unchanged. What has changed on `main` since the baseline:
+## Live Acceptance Run, 3 Dec 2026
+
+All 27 stories were run on the live site (https://ai-interviewer-it314.web.app) on **3 Dec 2026** by **Praneel Sharma** (TS-7 owner), against that day's production deployment. Recorded by Prayag Kachhia from the tester's report; per the team's rule (Issue #353) no screenshots or recordings are attached, and no credentials or account details are recorded. This run supersedes the statuses of the 2 Dec baseline below, which is kept as history.
+
+| Result | Count | Stories |
+|---|---:|---|
+| **Pass** | **24** | every story not listed as Partial |
+| **Partial** | **3** | `US-4.7`, `US-5.6`, `US-5.7`: the code only partly meets the story as written (see notes) |
+| **Fail / Blocked / Not Run** | **0** | — |
+
+| Story | Title | Result | Notes |
+|---|---|---|---|
+| **US-1.1** | Candidate Sign-Up & Sign-In with Email and Password | **Pass** |  |
+| **US-1.2** | Role-Selected Session Creation & Persistence | **Pass** |  |
+| **US-1.3** | Scoped Voice Token Minting | **Pass** |  |
+| **US-1.4** | Live Transcript Persistence & Session Completion | **Pass** |  |
+| **US-1.5** | Background Evaluation Worker & Live Results Polling | **Pass** |  |
+| **US-2.1** | Automated Cloud Deployment & Schema Migrations | **Pass** |  |
+| **US-3.1** | Real-Time Voice Interview with Barge-In & Automatic Reconnection | **Pass** |  |
+| **US-3.2** | Server-Locked Interviewer Briefing & Resume Context | **Pass** |  |
+| **US-3.3** | Account Cascade Deletion & Privacy Cleanup | **Pass** |  |
+| **US-3.4** | Google Sign-In | **Pass** |  |
+| **US-4.1** | Role Focus, Target Company, Seniority Level & Restyled Setup | **Pass** |  |
+| **US-4.2** | Typed Interview Mode & Server-Side Next-Question Endpoint | **Pass** |  |
+| **US-4.3** | Cross-Session Question Non-Repetition | **Pass** |  |
+| **US-4.4** | Per-Role Rubrics, Technology Independence & Fair Evaluation | **Pass** |  |
+| **US-4.5** | Session History, Transcript Review & Deletion | **Pass** |  |
+| **US-4.6** | Weaknesses Extraction & Curated Learning Resources | **Pass** |  |
+| **US-4.7** | Password Reset, Stay Signed In, Data Export & GitHub Portfolio Link | **Partial** | Password reset works through an emailed link, not the 6-digit code the story asks for (`FR-04` is Partial); stay signed in, data export and the GitHub link pass. |
+| **US-4.8** | Wired Voice Adapter, Live Countdown, Failure Screen & Prompt Guardrails | **Pass** |  |
+| **US-5.1** | Candidate Job Description Context at Setup & Non-Resume Rejection | **Pass** |  |
+| **US-5.2** | Transcript Integrity Protection & Early-End Reason | **Pass** |  |
+| **US-5.3** | Mic Check, AudioWorklet Capture, Thinking Silence Cue & 2-Min Wrap-Up | **Pass** |  |
+| **US-5.4** | Per-Answer Feedback, Radar & Trend Charts, Badges & Markdown Export | **Pass** |  |
+| **US-5.5** | Interactive Improvement Guide & Roadmap Tracking | **Pass** |  |
+| **US-5.6** | Keep This Interview & 30-Day Retention Purge | **Partial** | The Keep toggle passes live; the 30-day purge itself cannot be observed on the live site without waiting 30 days or editing production rows, so it rests on `retention.integration.test.ts`, which runs against Postgres in CI. |
+| **US-5.7** | Owner Platform Dashboard & Token Cost Tracking | **Partial** | The admin dashboard and its 404 for non-admins pass; session durations and token costs are not built (`FR-32` is Partial). |
+| **US-5.8** | Multi-Theme UI Revamp, Accessibility & End-to-End CI Verification | **Pass** |  |
+| **US-5.9** | Resume-vs-Job-Description Match Comparison | **Pass** | The 2 Dec failure (screen not yet deployed) no longer applies: PR #326 is merged and deployed. |
+
+The three Partial results are limits of the product, not of the test run; each matches a Partial requirement in [`docs/requirements.md`](../requirements.md) and [`docs/not-implemented.md`](../not-implemented.md).
+
+---
+
+> **Earlier note, 3 Dec 2026, at `fe2c460` (written before the live run above):** At that point this file was still the 2 Dec baseline recorded at `e8c7604`, and §D–§F keep its statuses as history. What has changed on `main` since the baseline:
 > - PR #386 (DC-1) merged on 2 Dec, so `docs/user-stories.md` and `docs/use-cases.md` now exist on `main`. The §G.2 discrepancies (setup route, end-reason labels, keep-button label, admin metrics) are corrected in those documents.
 > - The "PR open" notes in §E now point at merged PRs: #368 (US-1.5), #370 and #371 (US-3.1), #388 (US-3.3), #377 (US-4.1, US-4.4), #376 (US-4.2, US-5.3), #380 (US-4.8), #367 (US-5.1), #378 and #386 (US-5.2), and #379 (US-5.8). They are merged to `main`; whether each is deployed has not been re-checked here.
 > - §E US-4.6 cites a cross-user check on `GET /api/insights/:userId`. That route was removed in FX-12 (PR #381); `GET /api/insights` takes no user ID and always returns the signed-in candidate's own plan.
