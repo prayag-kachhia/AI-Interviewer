@@ -437,6 +437,9 @@ export async function addTurn(
       }
     }
 
+    // Unreachable: the last attempt rethrows inside the loop. Kept so TypeScript sees every
+    // path return; excluded from coverage (docs/testing/coverage.md lists it).
+    /* v8 ignore next -- @preserve */
     throw new Error('Failed to record turn after retrying on unique-index conflict');
   });
 }

@@ -103,6 +103,10 @@ export async function runWorker(
   }
 }
 
+// Entry point for `bun run worker`. Vitest's module runner never sets import.meta.main,
+// so this guard is excluded from coverage (docs/testing/coverage.md lists it).
+/* v8 ignore start -- @preserve */
 if (import.meta.main) {
   runWorker(`worker-${process.pid}`);
 }
+/* v8 ignore stop -- @preserve */
