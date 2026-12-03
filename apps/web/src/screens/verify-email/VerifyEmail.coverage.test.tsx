@@ -193,6 +193,17 @@ describe('VerifyEmail (coverage)', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/dashboard');
   });
 
+  it('navigates to a new interview after a successful verification when no role is chosen', async () => {
+    mockVerifyOtp.mockResolvedValue({ success: true });
+    renderScreen();
+    await typeCode('123456');
+    await submit();
+    await act(async () => {
+      vi.advanceTimersByTime(1200);
+    });
+    expect(mockNavigate).toHaveBeenCalledWith('/new-interview');
+  });
+
   it('shows the error from a failed verification, or a default one', async () => {
     mockVerifyOtp.mockResolvedValueOnce({ success: false, message: 'Code expired.' });
     mockVerifyOtp.mockResolvedValueOnce({ success: false });
