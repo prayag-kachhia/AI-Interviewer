@@ -103,7 +103,14 @@ class MockAudioContext {
   audioWorklet = {
     addModule: vi.fn().mockResolvedValue(undefined),
   };
-  resume = vi.fn();
+  suspend = vi.fn().mockImplementation(() => {
+    this.state = 'suspended';
+    return Promise.resolve();
+  });
+  resume = vi.fn().mockImplementation(() => {
+    this.state = 'running';
+    return Promise.resolve();
+  });
   close = vi.fn().mockResolvedValue(undefined);
   createMediaStreamSource = vi.fn(() => ({ connect: vi.fn() }));
   createAnalyser = vi.fn(() => ({
@@ -118,8 +125,11 @@ class MockAudioContext {
   }
 }
 
-const micTrack = { stop: vi.fn() };
-const micStream = { getTracks: () => [micTrack] };
+const micTrack = { stop: vi.fn(), enabled: true };
+const micStream = {
+  getTracks: () => [micTrack],
+  getAudioTracks: () => [micTrack],
+};
 const getUserMedia = vi.fn();
 
 function makeCallbacks(): VoiceAdapterCallbacks {
@@ -141,6 +151,7 @@ describe('GeminiLiveVoiceAdapter (VI-1, #130)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
+    micTrack.enabled = true;
     MockWebSocket.instances = [];
     MockAudioContext.instances = [];
     MockAudioWorkletNode.instances = [];
@@ -253,10 +264,15 @@ describe('GeminiLiveVoiceAdapter (VI-1, #130)', () => {
     expect(ws.sent()[0].realtimeInput.audio.mimeType).toBe('audio/pcm;rate=16000');
 
     adapter.setMuted(true);
+    expect(micTrack.enabled).toBe(false);
+    expect(ws.sent().at(-1)).toEqual({ realtimeInput: { audioStreamEnd: true } });
     ws.sentMessages = [];
     workletNode.port.onmessage?.({ data: frame });
     expect(ws.sentMessages).toHaveLength(0);
     expect(callbacks.onAudioLevel).toHaveBeenLastCalledWith(0);
+
+    adapter.setMuted(false);
+    expect(micTrack.enabled).toBe(true);
   });
 
   it('aborts mic setup safely if disconnected while AudioWorklet module is loading', async () => {
@@ -888,6 +904,61 @@ describe('GeminiLiveVoiceAdapter (VI-1, #130)', () => {
       ws.simulateMessage({ serverContent: { interrupted: true } });
       expect(mockPlaybackQueue.stop).toHaveBeenCalled();
       expect(callbacks.onStateChange).toHaveBeenLastCalledWith('LISTENING');
+    });
+  });
+
+  describe('pause when hidden and mic track muting (FX-2, #330)', () => {
+    it('stops sending mic frames, disables mic track, flushes Gemini VAD, and suspends playback while paused; resumes on return', async () => {
+      const { adapter, callbacks, ws } = await connectReady();
+      const audioOutCtx = MockAudioContext.instances[0];
+      const workletNode = MockAudioWorkletNode.instances[0];
+      const frame = new Int16Array([0, 16384]).buffer;
+
+      ws.sentMessages = [];
+      adapter.setPaused(true);
+
+      expect(micTrack.enabled).toBe(false);
+      expect(audioOutCtx.suspend).toHaveBeenCalledTimes(1);
+      expect(ws.sent()).toEqual([{ realtimeInput: { audioStreamEnd: true } }]);
+      expect(callbacks.onAudioLevel).toHaveBeenLastCalledWith(0);
+
+      // Frames produced while hidden are never sent to Gemini Live.
+      ws.sentMessages = [];
+      workletNode.port.onmessage?.({ data: frame });
+      expect(ws.sentMessages).toHaveLength(0);
+
+      // Returning to visible resumes playback, re-enables track, and resumes audio streaming for VAD.
+      adapter.setPaused(false);
+      expect(micTrack.enabled).toBe(true);
+      expect(audioOutCtx.resume).toHaveBeenCalledTimes(1);
+
+      workletNode.port.onmessage?.({ data: frame });
+      expect(ws.sent()).toHaveLength(1);
+      expect(ws.sent()[0].realtimeInput.audio.mimeType).toBe('audio/pcm;rate=16000');
+    });
+
+    it('keeps mic muted when resuming from pause if user manually muted beforehand', async () => {
+      const { adapter, ws } = await connectReady();
+      const audioOutCtx = MockAudioContext.instances[0];
+      const workletNode = MockAudioWorkletNode.instances[0];
+      const frame = new Int16Array([0, 16384]).buffer;
+
+      adapter.setMuted(true);
+      ws.sentMessages = [];
+
+      adapter.setPaused(true);
+      expect(micTrack.enabled).toBe(false);
+      // Already muted, so no duplicate audioStreamEnd needs to be sent.
+      expect(ws.sentMessages).toHaveLength(0);
+      expect(audioOutCtx.suspend).toHaveBeenCalledTimes(1);
+
+      adapter.setPaused(false);
+      expect(audioOutCtx.resume).toHaveBeenCalledTimes(1);
+      // Manual mute remains active.
+      expect(micTrack.enabled).toBe(false);
+
+      workletNode.port.onmessage?.({ data: frame });
+      expect(ws.sentMessages).toHaveLength(0);
     });
   });
 });

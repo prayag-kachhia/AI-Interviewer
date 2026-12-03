@@ -183,6 +183,77 @@ describe('interviewer.service', () => {
     warnSpy.mockRestore();
   });
 
+  it('returns the existing AI turn without calling Gemini when the last turn is already AI (FX-15)', async () => {
+    const existingAiTurn = {
+      id: 'turn-existing-ai',
+      sessionId: LIVE_SESSION.id,
+      speaker: 'AI' as const,
+      text: 'How do you handle database migrations safely?',
+      timestampSec: 12,
+      turnIndex: 3,
+      createdAt: new Date().toISOString(),
+    };
+    (prisma.turn.findMany as any).mockResolvedValueOnce([
+      {
+        id: 'turn-1',
+        sessionId: LIVE_SESSION.id,
+        speaker: 'AI',
+        text: 'Opening question?',
+        timestampSec: 0,
+        turnIndex: 1,
+      },
+      {
+        id: 'turn-2',
+        sessionId: LIVE_SESSION.id,
+        speaker: 'CANDIDATE',
+        text: 'My opening answer.',
+        timestampSec: 6,
+        turnIndex: 2,
+      },
+      existingAiTurn,
+    ]);
+
+    const mockGenerate = vi.fn();
+    const result = await generateNextQuestion(LIVE_SESSION.id, USER_ID, {
+      generate: mockGenerate,
+    });
+
+    expect(result).toEqual(existingAiTurn);
+    expect(mockGenerate).not.toHaveBeenCalled();
+    expect(prisma.turn.create).not.toHaveBeenCalled();
+    expect(recordNextQuestionUsage).not.toHaveBeenCalled();
+  });
+
+  it('generates a new AI turn when the last turn is CANDIDATE (FX-15)', async () => {
+    (prisma.turn.findMany as any).mockResolvedValueOnce([
+      {
+        id: 'turn-1',
+        sessionId: LIVE_SESSION.id,
+        speaker: 'AI',
+        text: 'Opening question?',
+        timestampSec: 0,
+        turnIndex: 1,
+      },
+      {
+        id: 'turn-2',
+        sessionId: LIVE_SESSION.id,
+        speaker: 'CANDIDATE',
+        text: 'We use expand-contract migrations.',
+        timestampSec: 8,
+        turnIndex: 2,
+      },
+    ]);
+
+    const mockGenerate = vi.fn().mockResolvedValue('How do you verify a backfill finished before dropping old columns?');
+    const result = await generateNextQuestion(LIVE_SESSION.id, USER_ID, {
+      generate: mockGenerate,
+    });
+
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    expect(result.speaker).toBe('AI');
+    expect(result.text).toBe('How do you verify a backfill finished before dropping old columns?');
+  });
+
   it('includes verified GitHub highlights in the typed interviewer prompt and instructs asking about them', async () => {
     (prisma.githubProfile.findUnique as any).mockResolvedValueOnce({
       login: 'typed-dev',

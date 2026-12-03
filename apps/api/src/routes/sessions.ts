@@ -10,7 +10,7 @@ import {
   endSession,
   deleteSession,
   updateSessionKeep,
-  SessionEndedError,
+  assertSessionActive,
   validateEndReason,
 } from '../services/session.service';
 import { mintVoiceToken } from '../services/voice-provider.service';
@@ -79,7 +79,7 @@ router.post('/:id/turns', authenticate, async (req, res) => {
     }
   }
 
-  const turn = await addTurn(id, userId, speaker, text.trim(), latencyMs ?? null);
+  const turn = await addTurn(id, userId, speaker, text.trim(), latencyMs ?? null, { fromClient: true });
   res.status(201).json({ success: true, data: turn });
 });
 
@@ -121,9 +121,7 @@ router.post('/:id/voice-token', authenticate, voiceTokenLimiter, async (req, res
   const id = req.params.id as string;
 
   const session = await getOwnedSession(id, userId);
-  if (session.status !== 'LIVE') {
-    throw new SessionEndedError();
-  }
+  assertSessionActive(session);
 
   const briefingOptions: BriefingOptions = req.user?.githubUsername
     ? { verifiedGitHubLogin: req.user.githubUsername }

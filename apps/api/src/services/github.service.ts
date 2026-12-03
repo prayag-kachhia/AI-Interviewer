@@ -1,14 +1,18 @@
 import { Type, type Schema } from '@google/genai';
-import { createClient, type User, type UserIdentity } from '@supabase/supabase-js';
+import type { User, UserIdentity } from '@supabase/supabase-js';
 import { z } from 'zod';
 import {
   GitHubContribution as GitHubContributionSchema,
+  GitHubContributionSummaryItem as GitHubContributionSummaryItemSchema,
   GitHubContributionsSummary,
-  type GitHubContribution,
-  type GitHubContributionSummaryItem,
+} from '@interview/contracts';
+import type {
+  GitHubContribution,
+  GitHubContributionSummaryItem,
 } from '@interview/contracts';
 import type { Job } from '../generated/prisma/client';
 import prisma from '../db';
+import { getSupabaseClient } from '../supabase';
 import { JOB_TYPES } from './job-types';
 import {
   DEFAULT_GEMINI_TEXT_MODEL,
@@ -1245,16 +1249,11 @@ export function extractVerifiedGitHubLogin(
   return null;
 }
 
-let supabaseAdminClient: ReturnType<typeof createClient> | null = null;
-
-export function getSupabaseAdminClient(): ReturnType<typeof createClient> | null {
+export function getSupabaseAdminClient() {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
-  if (!supabaseAdminClient) {
-    supabaseAdminClient = createClient(url, key);
-  }
-  return supabaseAdminClient;
+  return getSupabaseClient();
 }
 
 /**

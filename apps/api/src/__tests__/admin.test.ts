@@ -5,7 +5,6 @@ import prisma from '../db';
 import {
   getAdminEmails,
   isAdminEmail,
-  isUserEmailConfirmed,
   isVerifiedAdmin,
   getPlatformStats,
 } from '../services/admin.service';
@@ -91,13 +90,7 @@ describe('Owner Dashboard & Admin Stats API (FR-32, Issue #201)', () => {
       expect(emails.has('lead3@company.com')).toBe(true);
     });
 
-    it('validates user email confirmation via isUserEmailConfirmed and isVerifiedAdmin', () => {
-      expect(isUserEmailConfirmed({ email_confirmed_at: '2026-11-17T00:00:00Z' })).toBe(true);
-      expect(isUserEmailConfirmed({ confirmed_at: '2026-11-17T00:00:00Z' })).toBe(true);
-      expect(isUserEmailConfirmed({ email_confirmed_at: null, confirmed_at: null })).toBe(false);
-      expect(isUserEmailConfirmed(null)).toBe(false);
-      expect(isUserEmailConfirmed(undefined)).toBe(false);
-
+    it('validates user email confirmation via isVerifiedAdmin', () => {
       expect(isVerifiedAdmin('admin@example.com', true)).toBe(true);
       expect(isVerifiedAdmin('admin@example.com', false)).toBe(false);
       expect(isVerifiedAdmin('admin@example.com', null)).toBe(false);
@@ -370,13 +363,15 @@ describe('Owner Dashboard & Admin Stats API (FR-32, Issue #201)', () => {
       expect(__getUserMock).toHaveBeenCalledTimes(1);
     });
 
-    it('returns HTTP 200 when user is confirmed via legacy confirmed_at field', async () => {
+    it('returns HTTP 404 when only confirmed_at is set without email_confirmed_at', async () => {
       __getUserMock.mockResolvedValueOnce({
         data: {
           user: {
-            id: 'admin-legacy-1',
+            id: 'admin-phone-only-1',
             email: 'lead@tech.org',
-            user_metadata: { full_name: 'Legacy Admin' },
+            user_metadata: { full_name: 'Phone Only User' },
+            email_confirmed_at: null,
+            phone_confirmed_at: '2026-11-17T00:00:00Z',
             confirmed_at: '2026-11-17T00:00:00Z',
           },
         },
@@ -384,21 +379,17 @@ describe('Owner Dashboard & Admin Stats API (FR-32, Issue #201)', () => {
       });
 
       (prisma.user.findUnique as any).mockResolvedValueOnce({
-        id: 'admin-local-legacy',
+        id: 'admin-local-phone',
         email: 'lead@tech.org',
-        name: 'Legacy Admin',
+        name: 'Phone Only User',
       });
-
-      (prisma.user.count as any).mockResolvedValueOnce(10);
-      (prisma.session.findMany as any).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
-      (prisma.feedback.count as any).mockResolvedValueOnce(5).mockResolvedValueOnce(0);
 
       const res = await request(app)
         .get('/api/admin/stats')
-        .set('Authorization', 'Bearer legacy-token');
+        .set('Authorization', 'Bearer phone-only-token');
 
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
+      expect(res.status).toBe(404);
+      expect(res.body.success).toBe(false);
     });
   });
 

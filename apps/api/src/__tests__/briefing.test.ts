@@ -74,6 +74,20 @@ describe('Briefing Service — buildBriefing (FR-13, FR-15, FR-17, DR-01)', () =
     expect(briefing).toContain('Distributed Systems and Caching');
   });
 
+  it('directs all technical phases to concentrate on the chosen weak-topic focus (V-9)', () => {
+    const briefing = buildBriefing({
+      roleId: 'backend-developer',
+      focus: 'Operating systems',
+    });
+
+    expect(briefing).toContain('PRIMARY FOCUS AREA:');
+    expect(briefing).toContain('Concentrate your technical evaluation');
+    expect(briefing).toContain('Operating systems');
+    expect(briefing).toContain('connecting them to "Operating systems"');
+    expect(briefing).toContain('concentrating on the focus area "Operating systems"');
+    expect(briefing).toContain('scenarios involving "Operating systems"');
+  });
+
   it('includes target job description under candidate-supplied context when provided (FR-11, PK-9)', () => {
     const jobDescription = 'Looking for a Senior Backend Engineer to build high-throughput payment gateways with Go and Postgres.';
     const briefing = buildBriefing({

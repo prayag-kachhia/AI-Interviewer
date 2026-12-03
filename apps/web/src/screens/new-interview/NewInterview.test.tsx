@@ -108,6 +108,26 @@ test('pre-fills role and focus from the link, ignoring a focus the role does not
   expect(screen.getByRole('button', { name: 'SQL' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('pre-fills and submits mapped weak-topic focuses from Practise this links (V-9)', async () => {
+  vi.mocked(api.createSession).mockResolvedValue({ success: true, data: { id: 's-v9' } } as never);
+  renderSetup('/new-interview?role=software-engineer&focus=Object-oriented+programming');
+
+  expect(screen.getByRole('radio', { name: 'Software Engineer' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Object-oriented programming' })).toHaveAttribute('aria-pressed', 'true');
+
+  fireEvent.click(start());
+
+  expect(await screen.findByText('Interview room')).toBeInTheDocument();
+  expect(api.createSession).toHaveBeenCalledWith({
+    roleId: 'software-engineer',
+    focus: 'Object-oriented programming',
+    company: undefined,
+    level: undefined,
+    mode: 'voice',
+    jobContext: undefined,
+  });
+});
+
 test('ignores an unknown focus in the link', () => {
   renderSetup('/new-interview?role=data-analyst&focus=Cooking');
   expect(screen.getByRole('radio', { name: 'Data Analyst' })).toBeChecked();

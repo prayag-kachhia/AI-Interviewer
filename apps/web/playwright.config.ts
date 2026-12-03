@@ -12,7 +12,7 @@ const API_PORT = 3100;
 const WEB_PORT = 5174;
 const FAKE_GEMINI_PORT = 4100;
 
-const required = ['DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] as const;
+const required = ['DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_ANON_KEY'] as const;
 for (const name of required) {
   if (!process.env[name]) throw new Error(`${name} must be set to run the end-to-end test`);
 }
@@ -58,7 +58,7 @@ export default defineConfig({
         DATABASE_URL: process.env.DATABASE_URL!,
         SUPABASE_URL: process.env.SUPABASE_URL!,
         // The API only verifies sign-in tokens here, which the public anon key can do.
-        SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY!,
+        SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_ANON_KEY!,
         WEB_ORIGIN: `http://localhost:${WEB_PORT}`,
         GEMINI_API_KEY: 'e2e-fake-key',
         GOOGLE_GEMINI_BASE_URL: `http://127.0.0.1:${FAKE_GEMINI_PORT}`,

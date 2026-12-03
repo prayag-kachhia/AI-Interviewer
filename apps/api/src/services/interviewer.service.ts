@@ -1,5 +1,5 @@
 import { AppError } from '../errors';
-import { getOwnedSession, addTurn, listTurns, SessionEndedError } from './session.service';
+import { getOwnedSession, addTurn, listTurns, assertSessionActive } from './session.service';
 import { briefingFor, type BriefingOptions } from './briefing.service';
 import type { EvaluationUsageMetadata } from './evaluator.service';
 import { recordNextQuestionUsage } from './feedback.service';
@@ -103,6 +103,7 @@ async function callGemini(prompt: string, timeoutMs: number): Promise<GenerateQu
 
 /**
  * Generates the next AI question for an active session using Gemini Flash and saves it as an AI turn.
+ * Repeat-safe: if the last recorded turn is already an AI turn, returns it without calling Gemini.
  */
 export async function generateNextQuestion(
   sessionId: string,
@@ -111,11 +112,13 @@ export async function generateNextQuestion(
 ) {
   const session = await getOwnedSession(sessionId, userId);
 
-  if (session.status !== 'LIVE') {
-    throw new SessionEndedError();
-  }
+  assertSessionActive(session);
 
   const turns = await listTurns(sessionId, userId);
+  const lastTurn = turns[turns.length - 1];
+  if (lastTurn?.speaker === 'AI') {
+    return lastTurn;
+  }
 
   const briefingOptions: BriefingOptions | undefined =
     options.verifiedGitHubLogin !== undefined ||

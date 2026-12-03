@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "bun run --filter '@interview/api' --filter '@interview/web' dev",
     "test": "bun run --filter '*' test",
+    "test:coverage": "bun run --filter @interview/api test:coverage && bun run --filter @interview/web test:coverage",
     "typecheck": "bun run --filter '*' typecheck"
   },
   "devDependencies": {

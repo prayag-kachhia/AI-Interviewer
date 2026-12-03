@@ -52,8 +52,48 @@ jobs:
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
 
-      - name: Test
-        run: bun run test
+      - name: Test with coverage
+        run: |
+          status=0
+          bun run --filter @interview/api test:coverage || status=$?
+          bun run --filter @interview/web test:coverage || status=$?
+          exit $status
+
+      - name: Publish coverage summary
+        if: always()
+        run: |
+          node <<'EOF'
+          const fs = require("node:fs");
+          const out = process.env.GITHUB_STEP_SUMMARY;
+          if (!out) process.exit(0);
+          const rows = [
+            ["@interview/api", "apps/api/coverage/coverage-summary.json"],
+            ["@interview/web", "apps/web/coverage/coverage-summary.json"],
+          ];
+          const fmt = (m) => `${m.pct.toFixed(2)}% (${m.covered}/${m.total})`;
+          const lines = [
+            "## Code Coverage Summary",
+            "",
+            "| Package | Statements | Branches | Functions | Lines |",
+            "|---|---|---|---|---|",
+          ];
+          for (const [name, file] of rows) {
+            let total = null;
+            if (fs.existsSync(file)) {
+              try {
+                total = JSON.parse(fs.readFileSync(file, "utf8")).total ?? null;
+              } catch {
+                total = null;
+              }
+            }
+            if (!total) {
+              lines.push(`| \`${name}\` | not generated | not generated | not generated | not generated |`);
+              continue;
+            }
+            lines.push(`| \`${name}\` | ${fmt(total.statements)} | ${fmt(total.branches)} | ${fmt(total.functions)} | ${fmt(total.lines)} |`);
+          }
+          fs.appendFileSync(out, lines.join("\n") + "\n");
+          EOF
 
       - name: Build web
         run: bun run --filter @interview/web build
@@ -116,7 +156,6 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/interview_e2e
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
       E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
 
@@ -141,7 +180,6 @@ jobs:
         run: |
           test -n "$SUPABASE_URL" || (echo "SUPABASE_URL is missing" && exit 1)
           test -n "$SUPABASE_ANON_KEY" || (echo "SUPABASE_ANON_KEY is missing" && exit 1)
-          test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "SUPABASE_SERVICE_ROLE_KEY secret is missing" && exit 1)
           test -n "$E2E_EMAIL" || (echo "E2E_EMAIL secret is missing" && exit 1)
           test -n "$E2E_PASSWORD" || (echo "E2E_PASSWORD secret is missing" && exit 1)
 
