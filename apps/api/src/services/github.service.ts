@@ -21,7 +21,7 @@ export const MIN_MEANINGFUL_DIFF_LINES = 20;
 export const ACTIVE_REPO_MONTHS = 24;
 export const MAX_SUMMARY_BATCH_SIZE = 15;
 export const MAX_BRIEFING_GITHUB_HIGHLIGHTS = 3;
-export const GITHUB_SUMMARY_TIMEOUT_MS = 15_000;
+export const GITHUB_SUMMARY_TIMEOUT_MS = 22_000;
 const DEFAULT_GITHUB_SUMMARY_MODEL = DEFAULT_GEMINI_TEXT_MODEL;
 
 // Re-export shared contribution type (FR-10, VM-12 / VM-13)

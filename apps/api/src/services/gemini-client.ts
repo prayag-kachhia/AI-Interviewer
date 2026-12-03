@@ -4,8 +4,9 @@ export const DEFAULT_GEMINI_TEXT_MODEL = 'gemini-4-hydrogen';
 export const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
 
 // Fraction of the total timeout budget allocated to the primary Hydrogen attempt when
-// fallback is enabled, reserving the remaining 40% for a single Flash fallback attempt.
-export const PRIMARY_TIMEOUT_BUDGET_RATIO = 0.6;
+// fallback is enabled (50/50 split), ensuring both Hydrogen and Flash receive >= 10s on 22s+ budgets.
+export const PRIMARY_TIMEOUT_BUDGET_RATIO = 0.5;
+export const MIN_FALLBACK_TIMEOUT_MS = 10_000;
 
 export interface GeminiUsageMetadata {
   promptTokenCount?: number;
@@ -76,8 +77,8 @@ function describeErrorSafely(err: unknown): string {
  * and on generation failure (including timeouts) attempts the fallback model (`GEMINI_FALLBACK_MODEL`,
  * defaulting to `gemini-3.8-flash`) at most once within a single overall `timeoutMs` deadline.
  *
- * - Reserves a bounded portion of `timeoutMs` (60%) for the primary model when fallback is enabled,
- *   reserving time for Flash when the overall deadline permits it.
+ * - Reserves 50% of `timeoutMs` for the primary model when fallback is enabled,
+ *   giving both Hydrogen and Flash at least 10 seconds on 22s+ service budgets.
  * - Gives Flash only the remaining time before the overall deadline; propagates the primary error
  *   if no meaningful time remains.
  * - Disables SDK internal retries (`retryOptions: { attempts: 1 }`) to avoid retry amplification.
@@ -104,7 +105,7 @@ export async function generateTextWithFallback(
   const primaryTimeoutMs = canFallback
     ? Math.max(1, Math.floor(totalTimeoutMs * PRIMARY_TIMEOUT_BUDGET_RATIO))
     : totalTimeoutMs;
-  const minFallbackMs = 10_000;
+  const minFallbackMs = MIN_FALLBACK_TIMEOUT_MS;
 
   const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: totalTimeoutMs } });
 

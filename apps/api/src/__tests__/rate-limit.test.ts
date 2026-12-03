@@ -47,6 +47,7 @@ vi.mock('../services/interviewer.service', async (importOriginal: () => Promise<
 
 vi.mock('../services/pdf.service', () => ({
   extractTextFromPdfBuffer: vi.fn().mockResolvedValue('Resume text for Jane Doe'),
+  isPdfBuffer: vi.fn().mockReturnValue(true),
 }));
 
 vi.mock('../services/gemini.service', () => ({

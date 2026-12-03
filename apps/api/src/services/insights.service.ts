@@ -241,7 +241,7 @@ export interface InsightsOptions {
   timeoutMs?: number;
 }
 
-export const INSIGHTS_TIMEOUT_MS = 15_000;
+export const INSIGHTS_TIMEOUT_MS = 22_000;
 const DEFAULT_MODEL = DEFAULT_GEMINI_TEXT_MODEL;
 
 export function topicInsightsSchema(): Schema {

@@ -7,6 +7,8 @@ import {
   isPlaceholderGeminiApiKey,
 } from './gemini-client';
 
+export const RESUME_ANALYSIS_TIMEOUT_MS = 22_000;
+
 export interface AnalyzeResumeResult {
   profile: CandidateProfile;
   source: 'ai' | 'heuristic';
@@ -24,7 +26,7 @@ export const analyzeResumeWithAI = async (extractedText: string): Promise<Analyz
         model: process.env.GEMINI_RESUME_MODEL?.trim() || DEFAULT_GEMINI_TEXT_MODEL,
         contents: getResumeAnalysisPrompt(extractedText),
         config: { responseMimeType: 'application/json' },
-        timeoutMs: 20_000,
+        timeoutMs: RESUME_ANALYSIS_TIMEOUT_MS,
         apiKey,
       });
       const responseText = result.text;

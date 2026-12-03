@@ -38,16 +38,18 @@ vi.mock('../services/feedback.service', () => ({
 import {
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_TEXT_MODEL,
+  MIN_FALLBACK_TIMEOUT_MS,
+  PRIMARY_TIMEOUT_BUDGET_RATIO,
   generateTextWithFallback,
   getGeminiFallbackModel,
   isPlaceholderGeminiApiKey,
 } from '../services/gemini-client';
-import { evaluateTranscript } from '../services/evaluator.service';
-import { analyzeResumeWithAI } from '../services/gemini.service';
-import { generateNextQuestion } from '../services/interviewer.service';
-import { refreshInsightsForUser } from '../services/insights.service';
-import { matchResumeWithJobDescription } from '../services/resume-match.service';
-import { summarizeMeaningfulContributions } from '../services/github.service';
+import { EVALUATION_TIMEOUT_MS, evaluateTranscript } from '../services/evaluator.service';
+import { RESUME_ANALYSIS_TIMEOUT_MS, analyzeResumeWithAI } from '../services/gemini.service';
+import { NEXT_QUESTION_TIMEOUT_MS, generateNextQuestion } from '../services/interviewer.service';
+import { INSIGHTS_TIMEOUT_MS, refreshInsightsForUser } from '../services/insights.service';
+import { DEFAULT_RESUME_MATCH_TIMEOUT_MS, matchResumeWithJobDescription } from '../services/resume-match.service';
+import { GITHUB_SUMMARY_TIMEOUT_MS, summarizeMeaningfulContributions } from '../services/github.service';
 import prisma from '../db';
 
 describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
@@ -249,8 +251,8 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
     expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     const primaryTimeout = mockGenerateContent.mock.calls[0][0].config.httpOptions.timeout;
     const fallbackTimeout = mockGenerateContent.mock.calls[1][0].config.httpOptions.timeout;
-    expect(primaryTimeout).toBe(18_000);
-    expect(fallbackTimeout).toBeGreaterThan(0);
+    expect(primaryTimeout).toBe(15_000);
+    expect(fallbackTimeout).toBeGreaterThanOrEqual(MIN_FALLBACK_TIMEOUT_MS);
     expect(fallbackTimeout).toBeLessThanOrEqual(30_000 - 30);
     expect(result.modelUsed).toBe('gemini-3.8-flash');
     expect(result.usedFallback).toBe(true);
@@ -363,7 +365,7 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
 
     const elapsedMs = Date.now() - startedAt;
     expect(mockGenerateContent).toHaveBeenCalledTimes(1);
-    expect(mockGenerateContent.mock.calls[0][0].config.httpOptions.timeout).toBe(72);
+    expect(mockGenerateContent.mock.calls[0][0].config.httpOptions.timeout).toBe(60);
     expect(mockGenerateContent.mock.calls[0][0].config.httpOptions.retryOptions).toEqual({ attempts: 1 });
     expect(elapsedMs).toBeLessThan(120);
   });
@@ -421,8 +423,81 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
     }
   });
 
+  it('allocates 50/50 (>= 10s each) on 22s, 30s, and 60s budgets and gives Flash actual remaining deadline', async () => {
+    expect(PRIMARY_TIMEOUT_BUDGET_RATIO).toBe(0.5);
+    expect(MIN_FALLBACK_TIMEOUT_MS).toBe(10_000);
+
+    for (const [budget, expectedPrimary] of [
+      [22_000, 11_000],
+      [30_000, 15_000],
+      [60_000, 30_000],
+    ] as const) {
+      mockGenerateContent.mockReset();
+      mockGenerateContent
+        .mockImplementationOnce(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          const err = new Error('Hydrogen timed out');
+          err.name = 'TimeoutError';
+          throw err;
+        })
+        .mockResolvedValueOnce({ text: 'ok' });
+
+      const res = await generateTextWithFallback({
+        service: 'interviewer',
+        contents: 'prompt',
+        timeoutMs: budget,
+      });
+
+      expect(res.modelUsed).toBe('gemini-3.8-flash');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+      const primaryTimeout = mockGenerateContent.mock.calls[0][0].config.httpOptions.timeout;
+      const fallbackTimeout = mockGenerateContent.mock.calls[1][0].config.httpOptions.timeout;
+      expect(primaryTimeout).toBe(expectedPrimary);
+      expect(primaryTimeout).toBeGreaterThanOrEqual(10_000);
+      expect(fallbackTimeout).toBeGreaterThanOrEqual(10_000);
+      expect(fallbackTimeout).toBeLessThanOrEqual(budget - 20);
+    }
+  });
+
+  it('aborts in-flight Hydrogen on a 22s budget (11s) and runs Flash with >= 10s remaining', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      mockGenerateContent.mockImplementation((req: any) => {
+        if (req.model === 'gemini-4-hydrogen') {
+          const err = new Error('Hydrogen timed out');
+          err.name = 'TimeoutError';
+          return Promise.reject(err);
+        }
+        return Promise.resolve({ text: 'flash-ok' });
+      });
+
+      const res = await generateTextWithFallback({
+        service: 'insights',
+        contents: 'prompt',
+        timeoutMs: 22_000,
+      });
+
+      expect(res.modelUsed).toBe('gemini-3.8-flash');
+      expect(timeoutSpy).toHaveBeenNthCalledWith(1, 11_000);
+      const secondCallTimeout = timeoutSpy.mock.calls[1][0];
+      expect(secondCallTimeout).toBeGreaterThanOrEqual(10_000);
+      expect(secondCallTimeout).toBeLessThanOrEqual(22_000);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
   describe('all six text-generation services use the shared fallback mechanism', () => {
-    it('evaluator.service falls back from Hydrogen to Flash and preserves usageMetadata', async () => {
+    it('configures required timeout constants (>= 22s) for all six services', () => {
+      expect(EVALUATION_TIMEOUT_MS).toBe(60_000);
+      expect(NEXT_QUESTION_TIMEOUT_MS).toBe(22_000);
+      expect(RESUME_ANALYSIS_TIMEOUT_MS).toBe(22_000);
+      expect(DEFAULT_RESUME_MATCH_TIMEOUT_MS).toBe(30_000);
+      expect(INSIGHTS_TIMEOUT_MS).toBe(22_000);
+      expect(GITHUB_SUMMARY_TIMEOUT_MS).toBe(22_000);
+    });
+
+    it('evaluator.service: Hydrogen succeeds, Hydrogen timeout -> Flash succeeds, and both fail', async () => {
       const validEval = JSON.stringify({
         summary: 'Solid technical answers.',
         scores: [
@@ -452,60 +527,97 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
           },
         ],
       });
+      const input = {
+        roleId: 'software-engineer',
+        turns: [
+          { speaker: 'AI' as const, text: 'How would you deduplicate items?' },
+          { speaker: 'CANDIDATE' as const, text: 'I would use a hash map for O(n) lookup.' },
+        ],
+      };
 
+      // 1. Hydrogen succeeds
+      mockGenerateContent.mockResolvedValueOnce({
+        text: validEval,
+        usageMetadata: { promptTokenCount: 90, candidatesTokenCount: 40, totalTokenCount: 130 },
+      });
+      const hRes = await evaluateTranscript(input);
+      expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+      expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
+      expect(hRes.modelUsed).toBe('gemini-4-hydrogen');
+
+      // 2. Hydrogen times out -> Flash succeeds
+      mockGenerateContent.mockReset();
+      const timeoutErr = new Error('Hydrogen timed out');
+      timeoutErr.name = 'TimeoutError';
       mockGenerateContent
-        .mockRejectedValueOnce(new Error('503 Hydrogen overloaded'))
+        .mockRejectedValueOnce(timeoutErr)
         .mockResolvedValueOnce({
           text: validEval,
           usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50, totalTokenCount: 150 },
         });
 
-      const res = await evaluateTranscript({
-        roleId: 'software-engineer',
-        turns: [
-          { speaker: 'AI', text: 'How would you deduplicate items?' },
-          { speaker: 'CANDIDATE', text: 'I would use a hash map for O(n) lookup.' },
-        ],
-      });
-
+      const res = await evaluateTranscript(input);
       expect(mockGenerateContent).toHaveBeenCalledTimes(2);
       expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
       expect(mockGenerateContent.mock.calls[1][0].model).toBe('gemini-3.8-flash');
+      expect(res.modelUsed).toBe('gemini-3.8-flash');
       expect(res.usageMetadata).toEqual({
         promptTokenCount: 100,
         candidatesTokenCount: 50,
         thoughtsTokenCount: undefined,
         totalTokenCount: 150,
       });
+
+      // 3. Both fail
+      mockGenerateContent.mockReset();
+      mockGenerateContent
+        .mockRejectedValueOnce(new Error('Hydrogen down'))
+        .mockRejectedValueOnce(new Error('Flash down'));
+      await expect(evaluateTranscript(input)).rejects.toThrow('Flash down');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     });
 
-    it('gemini.service (resume) falls back from Hydrogen to Flash, and to heuristic if both fail', async () => {
-      mockGenerateContent
-        .mockRejectedValueOnce(new Error('Hydrogen error'))
-        .mockResolvedValueOnce({
-          text: JSON.stringify({
-            looksLikeResume: true,
-            name: 'Jane Doe',
-            email: 'jane@example.com',
-            skills: ['TypeScript'],
-          }),
-        });
+    it('gemini.service (resume): Hydrogen succeeds, Hydrogen timeout -> Flash succeeds, and both fail -> heuristic', async () => {
+      const resumePayload = JSON.stringify({
+        looksLikeResume: true,
+        name: 'Jane Doe',
+        email: 'jane@example.com',
+        skills: ['TypeScript'],
+      });
+      const resumeText = 'Jane Doe\njane@example.com\nSkills: TypeScript';
 
-      const aiRes = await analyzeResumeWithAI('Jane Doe\njane@example.com\nSkills: TypeScript');
+      // 1. Hydrogen succeeds
+      mockGenerateContent.mockResolvedValueOnce({ text: resumePayload });
+      const hRes = await analyzeResumeWithAI(resumeText);
+      expect(hRes.source).toBe('ai');
+      expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
+
+      // 2. Hydrogen times out -> Flash succeeds
+      mockGenerateContent.mockReset();
+      const timeoutErr = new Error('Hydrogen timed out');
+      timeoutErr.name = 'TimeoutError';
+      mockGenerateContent
+        .mockRejectedValueOnce(timeoutErr)
+        .mockResolvedValueOnce({ text: resumePayload });
+
+      const aiRes = await analyzeResumeWithAI(resumeText);
       expect(aiRes.source).toBe('ai');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
       expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
       expect(mockGenerateContent.mock.calls[1][0].model).toBe('gemini-3.8-flash');
 
+      // 3. Both fail -> heuristic fallback
       mockGenerateContent.mockReset();
       mockGenerateContent
         .mockRejectedValueOnce(new Error('Hydrogen error'))
         .mockRejectedValueOnce(new Error('Flash error'));
 
-      const heuristicRes = await analyzeResumeWithAI('Jane Doe\njane@example.com\nSkills: TypeScript');
+      const heuristicRes = await analyzeResumeWithAI(resumeText);
       expect(heuristicRes.source).toBe('heuristic');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     });
 
-    it('interviewer.service falls back from Hydrogen to Flash', async () => {
+    it('interviewer.service: Hydrogen succeeds, Hydrogen timeout -> Flash succeeds, and both fail', async () => {
       (prisma.session.findFirst as any).mockResolvedValue({
         id: 'sess-1',
         userId: 'user-1',
@@ -522,17 +634,36 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
       (prisma.turn.count as any).mockResolvedValue(0);
       (prisma.turn.create as any).mockImplementation(({ data }: any) => Promise.resolve({ id: 't1', ...data }));
 
+      // 1. Hydrogen succeeds
+      mockGenerateContent.mockResolvedValueOnce({ text: 'Explain event loop phases.' });
+      const hTurn = await generateNextQuestion('sess-1', 'user-1');
+      expect(hTurn.text).toBe('Explain event loop phases.');
+      expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
+
+      // 2. Hydrogen times out -> Flash succeeds
+      mockGenerateContent.mockReset();
+      const timeoutErr = new Error('Hydrogen timed out');
+      timeoutErr.name = 'TimeoutError';
       mockGenerateContent
-        .mockRejectedValueOnce(new Error('Hydrogen error'))
+        .mockRejectedValueOnce(timeoutErr)
         .mockResolvedValueOnce({ text: 'How do you design a rate limiter?' });
 
       const turn = await generateNextQuestion('sess-1', 'user-1');
       expect(turn.text).toBe('How do you design a rate limiter?');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
       expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
       expect(mockGenerateContent.mock.calls[1][0].model).toBe('gemini-3.8-flash');
+
+      // 3. Both fail
+      mockGenerateContent.mockReset();
+      mockGenerateContent
+        .mockRejectedValueOnce(new Error('Hydrogen error'))
+        .mockRejectedValueOnce(new Error('Flash error'));
+      await expect(generateNextQuestion('sess-1', 'user-1')).rejects.toThrow('Flash error');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     });
 
-    it('insights.service falls back from Hydrogen to Flash', async () => {
+    it('insights.service: Hydrogen succeeds, Hydrogen timeout -> Flash succeeds, and both fail', async () => {
       (prisma.session.findMany as any).mockResolvedValue([
         {
           id: 'sess-1',
@@ -546,21 +677,40 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
       (prisma.improvementPlan.findUnique as any).mockResolvedValue(null);
       (prisma.improvementPlan.upsert as any).mockImplementation(({ create }: any) => Promise.resolve(create));
 
+      const insightsPayload = JSON.stringify({
+        topics: [{ topic: 'DBMS', score: 3, summary: 'Needs index depth.' }],
+      });
+
+      // 1. Hydrogen succeeds
+      mockGenerateContent.mockResolvedValueOnce({ text: insightsPayload });
+      const hPlan = await refreshInsightsForUser('user-1');
+      expect(hPlan.topics).toEqual([{ topic: 'DBMS', score: 3, summary: 'Needs index depth.' }]);
+      expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
+
+      // 2. Hydrogen times out -> Flash succeeds
+      mockGenerateContent.mockReset();
+      const timeoutErr = new Error('Hydrogen timed out');
+      timeoutErr.name = 'TimeoutError';
       mockGenerateContent
-        .mockRejectedValueOnce(new Error('Hydrogen error'))
-        .mockResolvedValueOnce({
-          text: JSON.stringify({
-            topics: [{ topic: 'DBMS', score: 3, summary: 'Needs index depth.' }],
-          }),
-        });
+        .mockRejectedValueOnce(timeoutErr)
+        .mockResolvedValueOnce({ text: insightsPayload });
 
       const plan = await refreshInsightsForUser('user-1');
       expect(plan.topics).toEqual([{ topic: 'DBMS', score: 3, summary: 'Needs index depth.' }]);
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
       expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
       expect(mockGenerateContent.mock.calls[1][0].model).toBe('gemini-3.8-flash');
+
+      // 3. Both fail
+      mockGenerateContent.mockReset();
+      mockGenerateContent
+        .mockRejectedValueOnce(new Error('Hydrogen error'))
+        .mockRejectedValueOnce(new Error('Flash error'));
+      await expect(refreshInsightsForUser('user-1')).rejects.toThrow('Flash error');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     });
 
-    it('resume-match.service falls back from Hydrogen to Flash, and to keyword scorer if both fail', async () => {
+    it('resume-match.service: Hydrogen succeeds, Hydrogen timeout -> Flash succeeds, and both fail -> keyword scorer', async () => {
       const validMatch = JSON.stringify({
         categories: [
           { category: 'Skills match', score: 85, comment: 'Strong TS' },
@@ -575,8 +725,21 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
         suggestions: ['Add k8s'],
       });
 
+      // 1. Hydrogen succeeds
+      mockGenerateContent.mockResolvedValueOnce({ text: validMatch });
+      const hMatch = await matchResumeWithJobDescription(
+        { extractedText: 'TypeScript engineer' },
+        'Looking for TypeScript and Kubernetes'
+      );
+      expect(hMatch.source).toBe('ai');
+      expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
+
+      // 2. Hydrogen times out -> Flash succeeds
+      mockGenerateContent.mockReset();
+      const timeoutErr = new Error('Hydrogen timed out');
+      timeoutErr.name = 'TimeoutError';
       mockGenerateContent
-        .mockRejectedValueOnce(new Error('Hydrogen error'))
+        .mockRejectedValueOnce(timeoutErr)
         .mockResolvedValueOnce({ text: validMatch });
 
       const aiMatch = await matchResumeWithJobDescription(
@@ -584,9 +747,11 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
         'Looking for TypeScript and Kubernetes'
       );
       expect(aiMatch.source).toBe('ai');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
       expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
       expect(mockGenerateContent.mock.calls[1][0].model).toBe('gemini-3.8-flash');
 
+      // 3. Both fail -> keyword fallback
       mockGenerateContent.mockReset();
       mockGenerateContent
         .mockRejectedValueOnce(new Error('Hydrogen error'))
@@ -597,9 +762,10 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
         'Looking for TypeScript and Kubernetes'
       );
       expect(kwMatch.source).toBe('keywords');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     });
 
-    it('github.service falls back from Hydrogen to Flash, and to deterministic summary if both fail', async () => {
+    it('github.service: Hydrogen succeeds, Hydrogen timeout -> Flash succeeds, and both fail -> deterministic summary', async () => {
       const contributions = [
         {
           repoName: 'org/repo',
@@ -615,20 +781,31 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
           changedFileNames: ['src/cache.ts'],
         },
       ];
+      const summaryPayload = JSON.stringify({
+        summaries: [{ id: 'org/repo#42', summary: 'Implemented Redis caching layer in src/cache.ts.' }],
+      });
 
+      // 1. Hydrogen succeeds
+      mockGenerateContent.mockResolvedValueOnce({ text: summaryPayload });
+      const hRes = await summarizeMeaningfulContributions(contributions);
+      expect(hRes.get('org/repo#42')).toBe('Implemented Redis caching layer in src/cache.ts.');
+      expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
+
+      // 2. Hydrogen times out -> Flash succeeds
+      mockGenerateContent.mockReset();
+      const timeoutErr = new Error('Hydrogen timed out');
+      timeoutErr.name = 'TimeoutError';
       mockGenerateContent
-        .mockRejectedValueOnce(new Error('Hydrogen error'))
-        .mockResolvedValueOnce({
-          text: JSON.stringify({
-            summaries: [{ id: 'org/repo#42', summary: 'Implemented Redis caching layer in src/cache.ts.' }],
-          }),
-        });
+        .mockRejectedValueOnce(timeoutErr)
+        .mockResolvedValueOnce({ text: summaryPayload });
 
       const res = await summarizeMeaningfulContributions(contributions);
       expect(res.get('org/repo#42')).toBe('Implemented Redis caching layer in src/cache.ts.');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
       expect(mockGenerateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
       expect(mockGenerateContent.mock.calls[1][0].model).toBe('gemini-3.8-flash');
 
+      // 3. Both fail -> deterministic fallback
       mockGenerateContent.mockReset();
       mockGenerateContent
         .mockRejectedValueOnce(new Error('Hydrogen error'))
@@ -636,6 +813,7 @@ describe('gemini-client (FX-20: Gemini 4 Hydrogen + Flash fallback)', () => {
 
       const fallbackRes = await summarizeMeaningfulContributions(contributions);
       expect(fallbackRes.get('org/repo#42')).toContain('Merged PR #42 in org/repo');
+      expect(mockGenerateContent).toHaveBeenCalledTimes(2);
     });
   });
 });

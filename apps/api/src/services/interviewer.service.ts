@@ -8,7 +8,7 @@ import {
   generateTextWithFallback,
 } from './gemini-client';
 
-export const NEXT_QUESTION_TIMEOUT_MS = 15_000;
+export const NEXT_QUESTION_TIMEOUT_MS = 22_000;
 const DEFAULT_MODEL = DEFAULT_GEMINI_TEXT_MODEL;
 
 export function getInterviewerModel(env: NodeJS.ProcessEnv = process.env): string {
