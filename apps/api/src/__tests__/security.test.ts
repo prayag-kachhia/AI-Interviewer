@@ -1089,7 +1089,7 @@ describe('FR-27 & NFR-07..NFR-12 Comprehensive Security Audit Suite', () => {
   });
 
   describe('G. Voice Token Security (NFR-09 & FR-27)', () => {
-    it('configures uses=1, expireTime (~30m), and newSessionExpireTime (~2m) in provider token request', async () => {
+    it('configures uses=1, expireTime (~20m), and newSessionExpireTime (~2m) in provider token request', async () => {
       const { mintVoiceToken: realMint } = await vi.importActual<
         typeof import('../services/voice-provider.service')
       >('../services/voice-provider.service');
@@ -1111,7 +1111,7 @@ describe('FR-27 & NFR-07..NFR-12 Comprehensive Security Audit Suite', () => {
         const body = JSON.parse(init.body as string);
 
         expect(body.uses).toBe(1);
-        expect(body.expireTime).toBe(new Date(fixedNow + 30 * 60 * 1000).toISOString());
+        expect(body.expireTime).toBe(new Date(fixedNow + 20 * 60 * 1000).toISOString());
         expect(body.newSessionExpireTime).toBe(new Date(fixedNow + 2 * 60 * 1000).toISOString());
         expect(body.bidiGenerateContentSetup.model).toBe('models/gemini-3.8-live');
         expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe(

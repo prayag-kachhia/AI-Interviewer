@@ -44,18 +44,18 @@ export async function claimNextJob(workerId: string, jobType?: string): Promise<
             "lastError" = 'Worker stopped responding',
             "lockedBy" = NULL,
             "lockedAt" = NULL,
-            "updatedAt" = NOW()
+            "updatedAt" = timezone('UTC', NOW())
         WHERE status = 'processing'
-          AND "lockedAt" < NOW() - INTERVAL '5 minutes'
+          AND "lockedAt" < timezone('UTC', NOW()) - INTERVAL '5 minutes'
           AND attempts >= ${MAX_ATTEMPTS}
         RETURNING "sessionId", type
       )
       INSERT INTO feedback (id, "sessionId", status, error, "updatedAt")
-      SELECT gen_random_uuid()::text, "sessionId", 'failed', 'Worker stopped responding', NOW()
+      SELECT gen_random_uuid()::text, "sessionId", 'failed', 'Worker stopped responding', timezone('UTC', NOW())
       FROM given_up
       WHERE type = 'session.ended' AND "sessionId" IS NOT NULL
       ON CONFLICT ("sessionId") DO UPDATE
-      SET status = 'failed', error = EXCLUDED.error, "updatedAt" = NOW()
+      SET status = 'failed', error = EXCLUDED.error, "updatedAt" = timezone('UTC', NOW())
       WHERE feedback.status <> 'ready'`;
 
     const type = jobType ?? null;
@@ -66,10 +66,10 @@ export async function claimNextJob(workerId: string, jobType?: string): Promise<
         FROM jobs
         WHERE (${type}::text IS NULL OR type = ${type}::text)
           AND (
-            (status = 'pending' AND "availableAt" <= NOW())
+            (status = 'pending' AND "availableAt" <= timezone('UTC', NOW()))
             OR (
               status = 'processing'
-              AND "lockedAt" < NOW() - INTERVAL '5 minutes'
+              AND "lockedAt" < timezone('UTC', NOW()) - INTERVAL '5 minutes'
             )
           )
         ORDER BY "createdAt" ASC
@@ -79,9 +79,9 @@ export async function claimNextJob(workerId: string, jobType?: string): Promise<
       UPDATE jobs AS j
       SET status = 'processing',
           "lockedBy" = ${workerId},
-          "lockedAt" = NOW(),
+          "lockedAt" = timezone('UTC', NOW()),
           attempts = j.attempts + 1,
-          "updatedAt" = NOW()
+          "updatedAt" = timezone('UTC', NOW())
       FROM next_job
       WHERE j.id = next_job.id
       RETURNING j.*;
@@ -435,6 +435,58 @@ export async function processNextJob(
     await failJob(job.id, message);
     throw err;
   }
+}
+
+export const SESSION_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * Ensures at most one abandoned-session sweep job is queued per sweep interval
+ * (and skips queuing if a sweep job is already pending or processing).
+ * PostgreSQL advisory locking prevents duplicate jobs across multiple workers.
+ */
+export async function enqueuePeriodicSessionSweep(now: Date = new Date()): Promise<void> {
+  const windowBucket = Math.floor(now.getTime() / SESSION_SWEEP_INTERVAL_MS);
+  const scheduledWindow = new Date(windowBucket * SESSION_SWEEP_INTERVAL_MS).toISOString();
+
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT 1::int AS locked
+      FROM (
+        SELECT pg_advisory_xact_lock(329, 1)
+      ) AS advisory_lock
+    `;
+
+    const existingJob = await tx.job.findFirst({
+      where: {
+        type: JOB_TYPES.SESSION_SWEEP,
+        OR: [
+          {
+            payload: {
+              path: ['scheduledWindow'],
+              equals: scheduledWindow,
+            },
+          },
+          {
+            status: {
+              in: ['pending', 'processing'],
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+
+    if (existingJob) {
+      return;
+    }
+
+    await tx.job.create({
+      data: {
+        type: JOB_TYPES.SESSION_SWEEP,
+        payload: { scheduledWindow },
+      },
+    });
+  });
 }
 
 /**

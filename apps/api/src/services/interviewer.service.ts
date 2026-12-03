@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { AppError } from '../errors';
-import { getOwnedSession, addTurn, listTurns, SessionEndedError } from './session.service';
+import { getOwnedSession, addTurn, listTurns, assertSessionActive } from './session.service';
 import { briefingFor, type BriefingOptions } from './briefing.service';
 import type { EvaluationUsageMetadata } from './evaluator.service';
 import { recordNextQuestionUsage } from './feedback.service';
@@ -121,9 +121,7 @@ export async function generateNextQuestion(
 ) {
   const session = await getOwnedSession(sessionId, userId);
 
-  if (session.status !== 'LIVE') {
-    throw new SessionEndedError();
-  }
+  assertSessionActive(session);
 
   const turns = await listTurns(sessionId, userId);
   const lastTurn = turns[turns.length - 1];
