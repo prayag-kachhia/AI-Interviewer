@@ -186,7 +186,7 @@
   - Unchecking **Stay signed in** persists Supabase tokens in `sessionStorage` so closing the browser clears authentication (`FR-05`).
   - `/reset-password` enforces password strength checks and shows a clear error banner when opened without a valid recovery session.
   - `GET /api/me/export` downloads `my-data-export.json` containing profile, resumes, sessions, turns, feedback, improvement plan, GitHub profile, and resume matches.
-  - Linking GitHub via OAuth enqueues `github.analyze`, which keeps only meaningful merged public PRs (deterministic rules), summarizes each with Gemini, and stores them in `GithubProfile` (with 24-hour refresh throttle and rate-limit backoff); `/profile` shows the summary card from `GET /api/me/github`, and up to the top 3 highlights enter the interviewer briefing (`FR-10`, `VM-13` / PR `#396`).
+  - Linking GitHub via OAuth enqueues `github.analyze`, which flags each public PR with deterministic meaningfulness rules, summarizes each meaningful merged PR with Gemini, and stores them in `GithubProfile` (with 24-hour refresh throttle and rate-limit backoff); `/profile` shows the summary card from `GET /api/me/github`, and up to the top 3 highlights enter the interviewer briefing (`FR-10`, `VM-13` / PR `#396`).
 
 ### US-4.8 — Wired Voice Adapter, Live Countdown, Failure Screen & Prompt Guardrails
 - **Story:** As a candidate in a live interview, I want clear visual countdown and voice feedback states, resilient fallback options if my mic/connection fails, and protection against off-topic drift, so that sessions remain reliable and focused.
