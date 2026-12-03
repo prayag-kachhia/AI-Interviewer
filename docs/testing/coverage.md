@@ -224,3 +224,37 @@ bun x vitest run src/ --coverage --coverage.provider=v8 --coverage.exclude="src/
 
 - Real Postgres transaction/SQL integration blocks (`apps/api/src/__tests__/*.integration.test.ts` and `job-queue.test.ts`) require `TEST_DATABASE_URL` and run in DB integration jobs.
 - `server.ts` HTTP `app.listen` entrypoint (`import.meta.main`) and real external network SDK calls (`GoogleGenAI`, GitHub API, Supabase Admin/Auth) remain behind unit mocks by design (`AGENTS.md`).
+
+## TS-3 Results — Web Hooks, `lib/`, and Contexts (#349)
+
+Measured on branch `feat/ts3-web-coverage` (branched from `main` at `c2595c2`, after FX-2 #371, FX-5 #376, and FX-10 #369 had all merged, unblocking `useInterview.ts`; synced with `main` through `c3ecac8` including FX-11 and FX-12). All measurements come from `bun run --filter @interview/web test:coverage`:
+
+- **Before (`main` @ `c2595c2`)**: `37 passed (37)` test files, `578 passed (578)` tests.
+- **After (TS-3 + `main` @ `c3ecac8`)**: `44 passed (44)` test files, `648 passed (648)` tests.
+
+### Package Totals (`@interview/web`)
+
+| Stage | Statements | Branches | Functions | Lines |
+|---|---|---|---|---|
+| Before (`main` @ `c2595c2`) | 85.41% (3431/4017) | 74.07% (2432/3283) | 85.60% (654/764) | 86.78% (3265/3762) |
+| After (TS-3 + `main` @ `c3ecac8`) | 92.39% (3731/4038) | 81.28% (2680/3297) | 91.05% (702/771) | 93.70% (3544/3782) |
+| **Change** | **+6.98 pp** | **+7.21 pp** | **+5.45 pp** | **+6.92 pp** |
+
+### Per-File Before / After (`@interview/web`)
+
+| File | Statements (Before → After) | Branches (Before → After) | Functions (Before → After) | Test File(s) |
+|---|---|---|---|---|
+| `src/lib/api.ts` | 32.55% → 100.00% | 18.18% → 100.00% | 0.00% → 100.00% | [api.test.ts](../../apps/web/src/lib/api.test.ts) |
+| `src/screens/resume-match/useResumeMatch.ts` | 72.72% → 100.00% | 46.05% → 97.36% | 100.00% → 100.00% | [useResumeMatch.test.tsx](../../apps/web/src/screens/resume-match/useResumeMatch.test.tsx) |
+| `src/context/AuthContext.tsx` | 76.19% → 93.37% | 53.10% → 79.06% | 67.50% → 69.04% | [AuthContext.test.tsx](../../apps/web/src/context/AuthContext.test.tsx) |
+| `src/context/ThemeContext.tsx` | 96.29% → 100.00% | 71.42% → 90.90% | 83.33% → 100.00% | [ThemeContext.test.tsx](../../apps/web/src/context/ThemeContext.test.tsx) |
+| `src/screens/login/useAuthForm.ts` | 90.15% → 100.00% | 65.11% → 88.37% | 100.00% → 100.00% | [useAuthForm.test.tsx](../../apps/web/src/screens/login/useAuthForm.test.tsx) |
+| `src/screens/results/useFeedback.ts` | 90.62% → 100.00% | 66.66% → 88.88% | 83.33% → 100.00% | [useFeedback.test.tsx](../../apps/web/src/screens/results/useFeedback.test.tsx) |
+| `src/screens/interview-room/useInterview.ts` | 85.05% → 95.40% | 72.17% → 84.70% | 92.75% → 100.00% | [useInterview.test.tsx](../../apps/web/src/screens/interview-room/useInterview.test.tsx) |
+| `src/lib/voiceAdapter.ts` | 84.98% → 94.56% | 67.34% → 79.59% | 76.19% → 90.47% | [voiceAdapter.test.ts](../../apps/web/src/lib/voiceAdapter.test.ts) |
+| `src/lib/audio.ts` | 90.90% → 100.00% | 66.66% → 84.84% | 100.00% → 100.00% | [audio.test.ts](../../apps/web/src/lib/audio.test.ts) |
+| `src/lib/authStorage.ts` | 91.86% → 100.00% | 79.16% → 97.91% | 100.00% → 100.00% | [authStorage.test.ts](../../apps/web/src/lib/authStorage.test.ts) |
+| `src/lib/geminiLiveAdapter.ts` | 94.93% → 97.78% | 82.51% → 87.97% | 88.23% → 88.23% | [geminiLiveAdapter.test.ts](../../apps/web/src/lib/geminiLiveAdapter.test.ts) |
+| `src/components/ProtectedRoute.tsx` | 0.00% → 100.00% | 0.00% → 100.00% | 0.00% → 100.00% | [ProtectedRoute.test.tsx](../../apps/web/src/components/ProtectedRoute.test.tsx) |
+
+Note on `AuthContext.tsx` functions: the remaining uncovered function slots are the default no-op callbacks passed to `createContext<AuthContextType>(...)` before `<AuthProvider>` mounts. Remaining web coverage gaps outside TS-3's hooks/`lib`/contexts scope are UI/screen components (`VerifyEmail.tsx`, `ResetPassword.tsx`, `Dashboard.tsx`, `PerformanceGraph.tsx`, `chart.tsx`).
