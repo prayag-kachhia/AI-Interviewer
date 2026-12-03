@@ -128,6 +128,8 @@ Measured locally on branch `feat/ts1-code-coverage` (base commit `9ec5aca`) via 
 
 ## D-4 Test Report (#204) Check
 
+> **Update, 3 Dec 2026:** D-4 merged in PR #325, so [`docs/test-plan.md`](../test-plan.md) and [`docs/test-report.md`](../test-report.md) now exist. The note below records the state when TS-1 was written.
+
 Checked the repository for D-4 deliverables ([docs/final-sprints.md](../final-sprints.md) §5a: `docs/test-plan.md` and `docs/test-report.md`). Neither file exists on branch `feat/ts1-code-coverage` yet, so D-4 was left untouched to avoid creating or overwriting unrelated deliverable work. When D-4 is authored, it can cite or incorporate the package and file-level percentages from this document.
 
 ---
@@ -258,3 +260,46 @@ Measured on branch `feat/ts3-web-coverage` (branched from `main` at `c2595c2`, a
 | `src/components/ProtectedRoute.tsx` | 0.00% → 100.00% | 0.00% → 100.00% | 0.00% → 100.00% | [ProtectedRoute.test.tsx](../../apps/web/src/components/ProtectedRoute.test.tsx) |
 
 Note on `AuthContext.tsx` functions: the remaining uncovered function slots are the default no-op callbacks passed to `createContext<AuthContextType>(...)` before `<AuthProvider>` mounts. Remaining web coverage gaps outside TS-3's hooks/`lib`/contexts scope are UI/screen components (`VerifyEmail.tsx`, `ResetPassword.tsx`, `Dashboard.tsx`, `PerformanceGraph.tsx`, `chart.tsx`).
+
+---
+
+## Final Measurement at Submission (3 Dec 2026)
+
+Measured on the final tree: `main` after TS-2 (#384), TS-4 (#385), TS-6 (#387), TS-3 (#410), TS-5 (#412) and #414, plus the coverage tests added in the final PR. Commands: `cd apps/api && npx vitest run src/ --coverage` and `cd apps/web && npx vitest run --coverage` (Vitest 5, v8 provider, the configuration above). The 26 database-backed API tests skip without `TEST_DATABASE_URL` locally; CI's `check` job runs them.
+
+| Package | Statements | Branches | Functions | Lines | Tests |
+|---|---|---|---|---|---|
+| `@interview/api` | **100%** (2324/2324) | **99.66%** (2053/2060) | **100%** (338/338) | **100%** (2222/2222) | 1,138 passed, 26 skipped (database) |
+| `@interview/web` | **98.19%** (3965/4038) | **89.99%** (2967/3297) | **99.74%** (769/771) | **99.65%** (3769/3782) | 782 passed |
+
+Every function analysed in [`white-box.md`](white-box.md) is at 100% of statements and branches.
+
+### What raised it on 3 Dec
+- **API:** TS-2's white-box suites (#384, #385) plus 12 new `apps/api/src/__tests__/coverage-*.test.ts` files covering the worker loop and start-up, `db.ts`, route guards and input errors, middleware, the GitHub, heuristic, insights, briefing, interviewer, Gemini, evaluator, session, feedback and job-queue error paths.
+- **Web:** TS-3's hook, `lib/` and context tests (#410) plus new `*.coverage.test.tsx` files (31 files) covering the sign-in, verify-email and reset-password screens, the dashboard upload, profile export, charts, the interview-room hook and both voice adapters, the guide, results, history and admin screens, and app start-up.
+
+### Statements excluded on 3 Dec (code that can never run)
+Each is marked in place with a one-line, commented `/* v8 ignore … -- @preserve */` hint; no file is excluded wholesale.
+
+| File | Code | Why it can never run under the tests |
+|---|---|---|
+| `apps/api/src/worker.ts` | `if (import.meta.main)` entry guard | It starts the worker only when run as `bun run worker`; Vitest's module runner never sets `import.meta.main`. |
+| `apps/api/src/services/session.service.ts:440` | `throw` after the turn-retry loop | Unreachable: the last attempt rethrows inside the loop (white-box path P10, infeasible). |
+| `apps/api/src/services/resume-match.service.ts` | "Missing required category" check | Defensive: the schema's category enum plus the exactly-4-unique check above it already guarantee every category. |
+
+### API branch arms still open (7, all unreachable)
+- `admin.service.ts:126`: the `?? 0` sits inside `if (dailyMap.has(dayKey))`, and every key starts at 0.
+- `resume-match.keywords.ts:225`: frequent terms skip any token already in the skill set, so they never repeat a skill.
+- `routes/resume-match.ts:61`: the `'Invalid job description'` fallback; Zod issue messages are never empty.
+- `github.service.ts:837`, `886`, `1171`: the schema already trims and bounds the summary, every contribution gets a fallback first, and an earlier return rules out the third.
+- `heuristic.service.ts:220`: the current section always names a section that was parsed.
+
+### Web: what is still uncovered, and why
+- **Timing-race guards not reached:** `useInterview.ts` lines 169, 215 and 265; `AuthContext.tsx` lines 183 and 187–189; `geminiLiveAdapter.ts` line 165 (a reconnect while paused).
+- **Unreachable:** `useInterview.ts` line 35 (the axios 404 arm; the arm before it already handles every error with a response), `Dashboard.tsx` line 39 (the default badge icon; badge ids are fixed), `chart.tsx` line 331 (a guard for a payload that is not an object).
+- **Blocked by defects we found but did not fix before the freeze** (listed in [`not-implemented.md`](../not-implemented.md) §4): `ResetPassword.tsx` lines 84–85 (a cleanup that is never called) and `PerformanceGraph.tsx` line 111 (a chart-area click that reads a field Recharts 3 no longer sends).
+- **Most remaining branch arms** are `|| 'fallback'` and optional-chaining arms behind disabled buttons or for states the UI never produces.
+
+### Why the project is not at 100% everywhere
+Coverage tooling (TS-1) only merged on 2 Dec and the suites that raise coverage merged on 3 Dec, so there was one evening to close gaps. The API reached 100% of statements, functions and lines. The web app reached 98.19% of statements and 99.65% of lines; what remains is the list above. Branch coverage (89.99%) is lower because many fallback arms only matter for states the UI never produces. We chose to report these gaps rather than exclude them.
+

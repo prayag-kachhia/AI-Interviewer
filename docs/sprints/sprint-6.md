@@ -1,7 +1,7 @@
 # Sprint 6 — Final Fixes, Testing & Submission Documents
 
 > **Dates:** Wed 2 Dec – Thu 3 Dec 2026 *(planned from the 19 Nov code review, re-checked on `main` at `0dd93a6` on 2 Dec, updated against `main` at `6e19dae` on 3 Dec; `FX-1`, `FX-9`, `FX-11`, `FX-12`, `TS-1`, `TS-9`, `D-3` and `V-9` re-checked against `main` at `fe2c460` on 3 Dec)*  
-> **GitHub Milestone:** [Sprint 6](https://github.com/prayag-kachhia/AI-Interviewer/milestone/6) — Due `2026-12-03`, Open as of 3 Dec *(24 closed, 16 open, plus 3 open carry-overs in Milestone 5)*  
+> **GitHub Milestone:** [Sprint 6](https://github.com/prayag-kachhia/AI-Interviewer/milestone/6) — Due `2026-12-03`, At submission on 3 Dec *(37 closed, 3 open: the stretch items `FX-16` and `FX-18`, and `FX-20`, held back; Milestone 5 fully closed)*  
 > **Source:** GitHub Milestone 6, [`docs/codebase-guide.md`](../codebase-guide.md#14-known-gaps-be-honest-about-these), [`docs/requirements.md`](../requirements.md), [`docs/contribution.md`](../contribution.md)
 
 ## Goal
@@ -51,32 +51,32 @@ Close the functional, security, and UI gaps surfaced in the 19 Nov / 2 Dec codeb
 | **V-9** *(M5)* | [#187](https://github.com/prayag-kachhia/AI-Interviewer/issues/187) | Ved | PR [#383](https://github.com/prayag-kachhia/AI-Interviewer/pull/383) | Practise a weak topic from the improvement guide |
 | **D-3** *(M5)* | [#44](https://github.com/prayag-kachhia/AI-Interviewer/issues/44) | Ved | PR [#409](https://github.com/prayag-kachhia/AI-Interviewer/pull/409) | README and user guide (`docs/user-guide.md`) |
 
-### Still Open as of 3 Dec 2026 (`16` in Milestone 6 + `3` in Milestone 5)
+### Still Open at Submission (`3` in Milestone 6)
 
-- **Open in Milestone 6 (`16`):**
-  - Fixes & features: `FX-16` (#344, manage resumes, stretch), `FX-18` (#346, compare with last time — PR [#373](https://github.com/prayag-kachhia/AI-Interviewer/pull/373) open, stretch), `FX-20` (#398, Gemini 4 Hydrogen text features).
-  - Testing & final submission: `TS-2` (#348, Kishan), `TS-3` (#349, Ved), `TS-4` (#350, Kishan), `TS-5` (#351, Ved), `TS-6` (#352, Prakriti), `DC-7` (#363, demo video, Rahi), `P-19` (#366, final repo & production touch-ups, Prayag).
-- **Open in Milestone 5 (`3`):** `D-4` (#204, test plan & report).
+- `FX-16` (#344, manage resumes, stretch) and `FX-18` (#346, compare with last time, stretch; PR [#373](https://github.com/prayag-kachhia/AI-Interviewer/pull/373) not merged).
+- `FX-20` (#398, Gemini 4 Hydrogen text features): PR [#400](https://github.com/prayag-kachhia/AI-Interviewer/pull/400) is built and green, but held back from the release until its five-run consistency check passes.
+- Everything else closed on 3 Dec: `TS-2`–`TS-6`, `DC-7` (demo video), `P-19` (final touch-ups) and, in Milestone 5, `D-4` (#204).
 
 ## Who Did What (from PRs & Commits Merged on 2–3 Dec 2026)
 
 | Author | Merged PRs / Commits | Key Deliverables |
 |---|---|---|
-| **Prayag Kachhia** | `4f7fedf`, `e8c7604`, `acd2381`, `49793ec`, `e9326b0`, `440f4e0`, `fca3ce4`, `511c8f3` | MIT `LICENSE`, UI/UX notes & screenshots (`DC-8`), CI repairs after batch merges, `design.md` Mermaid fixes, `docs/contribution.md`, presentation slides (`DC-6`), `codebase-guide.md` & `AGENTS.md` sync (`DC-9`) |
-| **Kishan Savani** | `#367`, `#368`, `#369`, `#372`, `#375`, `#382`, `#403`, `#404` | 413/400 upload errors (`FX-8`), zero-answer feedback & turns deduplication (`FX-3`), retry ending (`FX-10`), `GEMINI_INTERVIEWER_MODEL` (`FX-17`), `docs/object-design.md` (`DC-3`), activity/system diagrams (`DC-4`), review updates to both (`#403`, `#404`) |
-| **Prakriti Pandey** | `#376`, `#378`, `#380`, `#386`, `#389` | Typed wrap-up cue (`FX-5`), turn integrity (`FX-15`), prompt hardening (`FX-14`), use cases & stories (`DC-1`), final requirements & not-implemented list (`DC-5`) |
+| **Prayag Kachhia** | `4f7fedf`, `e8c7604`, `acd2381`, `49793ec`, `e9326b0`, `440f4e0`, `fca3ce4`, `511c8f3`, `#413`, `#414` | MIT `LICENSE`, UI/UX notes & screenshots (`DC-8`), CI repairs after batch merges, `design.md` Mermaid fixes, `docs/contribution.md`, presentation slides (`DC-6`), `codebase-guide.md` & `AGENTS.md` sync (`DC-9`), the submission-day fact-check of every document (#413), stabilised resume-match tests (#414), fix commits that let #384, #385, #387 and #325 merge, and the final coverage push |
+| **Kishan Savani** | `#367`, `#368`, `#369`, `#372`, `#375`, `#382`, `#403`, `#404`, `#384`, `#385` | 413/400 upload errors (`FX-8`), zero-answer feedback & turns deduplication (`FX-3`), retry ending (`FX-10`), `GEMINI_INTERVIEWER_MODEL` (`FX-17`), `docs/object-design.md` (`DC-3`), activity/system diagrams (`DC-4`), review updates to both (`#403`, `#404`), API white-box tests (`TS-2`) and the white-box test design (`TS-4`) |
+| **Prakriti Pandey** | `#376`, `#378`, `#380`, `#386`, `#389`, `#387` | Typed wrap-up cue (`FX-5`), turn integrity (`FX-15`), prompt hardening (`FX-14`), use cases & stories (`DC-1`), final requirements & not-implemented list (`DC-5`), black-box equivalence and boundary tests (`TS-6`) |
 | **Praneel Sharma** | `#377`, `#392`, `#394`, `#397` *(M5 carry-over)* | Level-aware grading (`FX-4`), Chromium GUI tests (`TS-8`), live acceptance tests (`TS-7`), quality review results (`PN-6`) |
 | **Vismay Solanki** | `#396` *(M5 carry-over)*, `#401`, `#402`, `#405` | Meaningful GitHub summaries (`VM-13`), security testing & API security headers (`TS-10`), transient/rate-limit retry backoff & spending-cap handling (`FX-7`), server-side end of abandoned interviews & retention (`FX-1`) |
 | **Vishwa Prajapati** | `#370`, `#371`, `#408` | Voice latency timer from last speech frame (`FX-6`), pause/resume on hidden tab (`FX-2`), load/cold-start benchmark & performance report (`TS-9`) |
 | **Raj Patel** | `#326` *(M5 carry-over)*, `#393`, `#388` | `/resume-match` screen (`RJ-16`), Firebase Hosting security headers (`FX-13`), safe account deletion & shared Supabase admin client (`FX-9`) |
 | **Shaurya Pratap** | `#390` *(M5 carry-over)* | Per-user sliding-window rate limiters on Gemini endpoints (`S-9`) |
-| **Rahi Narodia** | `#395`, `#399`, `#379`, `#381` | Radar chart label clipping & History badge wrap fixes (`FX-19`), coverage tooling & report (`TS-1`), 404 page, safe theme storage & typed `getMe` (`FX-11`), dead-code removal (`FX-12`) |
-| **Ved Patel** | `#391`, `#407`, `#409` *(M5 carry-over)*, `#383` *(M5 carry-over)* | Sprint records in `docs/sprints/` and the Sprint 3/4 split (`DC-2`), README & user guide (`D-3`), practise a weak topic from the guide (`V-9`) |
+| **Rahi Narodia** | `#395`, `#399`, `#379`, `#381`, `#325` | Radar chart label clipping & History badge wrap fixes (`FX-19`), coverage tooling & report (`TS-1`), 404 page, safe theme storage & typed `getMe` (`FX-11`), dead-code removal (`FX-12`), test plan and report (`D-4`), demo video (`DC-7`) |
+| **Ved Patel** | `#391`, `#407`, `#409` *(M5 carry-over)*, `#383` *(M5 carry-over)*, `#410`, `#412` | Sprint records in `docs/sprints/` and the Sprint 3/4 split (`DC-2`), README & user guide (`D-3`), practise a weak topic from the guide (`V-9`), web white-box coverage (`TS-3`), Stryker mutation testing (`TS-5`) |
 
 ## What Slipped / Open Risks
 
 - **`FX-1` (#329) and `FX-9` (#337) landed on the last day:** PR [#388](https://github.com/prayag-kachhia/AI-Interviewer/pull/388) (`FX-9`) merged at 15:55 IST and PR [#405](https://github.com/prayag-kachhia/AI-Interviewer/pull/405) (`FX-1`) at 18:27 IST on 3 Dec; `FX-11` (PR [#379](https://github.com/prayag-kachhia/AI-Interviewer/pull/379), 19:34 IST) and `FX-12` (PR [#381](https://github.com/prayag-kachhia/AI-Interviewer/pull/381), 20:41 IST) followed.
-- **White-box coverage, mutation, and black-box test tasks (`TS-2`–`TS-6`), plus `D-4`, `DC-7`, `FX-16`/`FX-18`/`FX-20`, `P-19`:** Still open against the 3 Dec milestone.
+- **Testing and submission tasks landed on the last evening:** `TS-2` (#384), `TS-3` (#410), `TS-4` (#385), `TS-5` (#412), `TS-6` (#387) and `D-4` (#325) merged on 3 Dec. `main` had moved under four of them (#384, #385, #387, #325), so the lead added fix commits on top of the authors' work before merging. The demo video (`DC-7`) is on YouTube: https://youtu.be/Ei8NnLFEOzg.
+- **Still open at submission:** `FX-16` and `FX-18` (stretch; PR #373 not merged) and `FX-20` (PR #400, held back from the release until its five-run consistency check passes; it also costs about 2.4× more per evaluation).
 
 ## Sequence Diagram — Sprint 6 Hardening, Rate Limits & Error Recovery
 

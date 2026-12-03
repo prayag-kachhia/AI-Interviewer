@@ -88,19 +88,22 @@
 
 ---
 
-## 4. Remaining Open Milestone Work on `main` (`fe2c460`)
+## 4. Open Work and Known Gaps at Submission (3 Dec 2026)
 
-### Carry-over items still open from Milestone 5
-- **`D-4` (`#204`):** Test plan and test execution report (PR `#325` open).
-
-*(Closed since the first snapshot: `V-9` `#187` via PR `#383`, and `D-3` `#44` via PR `#409`.)*
-
-### Sprint 6 bug fixes & hardening (`FX-*`) still open on `main`
+### Still open
 - **`FX-16` (`#344`, stretch):** Manage uploaded resumes (list and delete).
-- **`FX-18` (`#346`, stretch):** Compare current interview scores with the previous attempt on Results.
+- **`FX-18` (`#346`, stretch):** Compare current interview scores with the previous attempt on Results. PR `#373` was not merged; it conflicts with the Results screen changes merged since.
+- **`FX-20` (`#398`):** Move the text features to Gemini 4 Hydrogen. PR `#400` is built, approved and green, but held back from the release: its five-run consistency check is still outstanding, Hydrogen passed 21 of 22 expected-score checks against Flash's 22 of 22, and it costs about 2.4 times as much per evaluation. Production stays on `gemini-3.8-flash`.
 
-*(Already merged to `main`: `FX-1` `#405`, `FX-2` `#371`, `FX-3` `#368`, `FX-4` `#377`, `FX-5` `#376`, `FX-6` `#370`, `FX-7` `#402`, `FX-8` `#367`, `FX-9` `#388`, `FX-10` `#369`, `FX-11` `#379`, `FX-12` `#381`, `FX-13` `#393`, `FX-14` `#380`, `FX-15` `#378`, `FX-17` `#372`, and `FX-19` `#395`.)*
+*(Closed on 3 Dec: testing `TS-2` `#384`, `TS-3` `#410`, `TS-4` `#385`, `TS-5` `#412`, `TS-6` `#387`; `D-4` `#325`; `DC-7` demo video, https://youtu.be/Ei8NnLFEOzg; and earlier `V-9` `#383`, `D-3` `#409`, `FX-1`–`FX-15`, `FX-17`, `FX-19`, `TS-1`, `TS-7`–`TS-10`, `DC-1`–`DC-6`, `DC-8`, `DC-9`.)*
 
-### Sprint 6 testing & submission docs still open on `main`
-- **Testing deliverables:** `TS-2`–`TS-6` (`#348`–`#352`). *(Already merged: `TS-1` `#399`, `TS-7` `#394`, `TS-8` `#392`, `TS-9` `#408`, `TS-10` `#401`.)*
-- **Docs & release tasks:** `DC-7` (`#363`) and `P-19` (`#366`). *(Already merged: `DC-1` `#386`, `DC-2` `#391`, `DC-3` `#375`, `DC-4` `#382`, `DC-5` `#389`, `DC-8` `e8c7604`. `DC-6` `#362` and `DC-9` `#365` are closed.)*
+### Code coverage (the course asks for 100%)
+- **API (`@interview/api`):** 100% of statements, functions and lines, and 99.66% of branches. Three statements that can never run are excluded with commented `v8 ignore` hints (listed in [`docs/testing/coverage.md`](testing/coverage.md)); the 7 branch arms still open are all unreachable, and the same file explains each one.
+- **Web (`@interview/web`):** 98.19% of statements, 99.74% of functions, 99.65% of lines and 89.99% of branches, so 100% was not reached for the web app. The remaining lines are timing-race guards, a few unreachable arms and two lines blocked by the defects below; [`docs/testing/coverage.md`](testing/coverage.md) lists each one.
+- **White-box units:** every function analysed in [`docs/testing/white-box.md`](testing/white-box.md) is at 100% of statements and branches.
+
+### Defects found while raising coverage (not fixed before submission)
+- **`apps/web/src/screens/reset-password/ResetPassword.tsx`:** the effect starts the async `checkSession()` and drops the cleanup it returns, so one auth listener and one 1.5 s timer leak each time the page opens. Minor.
+- **`apps/web/src/context/AuthContext.tsx`:** after a `USER_UPDATED` or `TOKEN_REFRESHED` auth event, the handler replaces the signed-in user with the bare Supabase data, and the cached-profile path never puts the server profile back, so the display name reverts and `isAdmin` becomes undefined until the next full profile load. Seen in a test probe; an admin would likely lose the admin link after the hourly token refresh.
+- **`apps/web/src/screens/history/PerformanceGraph.tsx`:** clicking the chart area (not a point) does nothing, because the handler reads `state.activePayload`, which Recharts 3 no longer sends; clicking a point still opens the session.
+- **`apps/api/src/services/insights.service.ts` `updateRoadmapProgress`:** when the id matches a topic-level item with no matching action, it reports success but never sets the topic's `completed` flag, so the item stays unmarked.

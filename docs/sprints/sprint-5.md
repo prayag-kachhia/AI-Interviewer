@@ -1,7 +1,7 @@
 # Sprint 5 — UI Revamp, Evaluation Quality, Insights & Hardening
 
 > **Dates:** Sat 14 Nov – Tue 1 Dec 2026 *(planned as days 8–15 of [`docs/final-sprints.md`](../final-sprints.md), i.e. 14–21 Nov, and extended to 1 Dec; ten Milestone 5 PRs merged early, 9–13 Nov, during Sprint 4's window, and the remaining carry-overs merged on 3 Dec during Sprint 6)*  
-> **GitHub Milestone:** [Sprint 5](https://github.com/prayag-kachhia/AI-Interviewer/milestone/5) — Open as of 3 Dec *(46 issues closed, 3 issues open)*  
+> **GitHub Milestone:** [Sprint 5](https://github.com/prayag-kachhia/AI-Interviewer/milestone/5) — Closed on 3 Dec *(49 issues closed)*  
 > **Source Plan:** [`docs/final-sprints.md`](../final-sprints.md)
 
 ## Goal
@@ -10,7 +10,7 @@ Finish migrating every screen to the **three-theme design system** (Swiss, Haute
 
 ## Stories and Issues Done
 
-### Closed in Milestone 5 (46 issues completed as of 3 Dec 2026)
+### Closed in Milestone 5 (46 issues completed by 1 Dec 2026; `V-9`, `D-3` and `D-4` closed on 3 Dec)
 
 | Owner | Issues Completed |
 |---|---|

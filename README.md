@@ -3,7 +3,7 @@
 Spoken mock interviews with written feedback (**IT314 Software Engineering, DA-IICT — Group 17**). A candidate signs in, uploads a resume, picks a role and holds a 15-minute interview with an AI interviewer, by voice or by typing. When it ends, they get rubric-scored feedback per category, strengths, improvements and per-answer notes, plus a history, progress charts, resume-to-job matching and a personalized improvement guide.
 
 - **Live site:** [https://ai-interviewer-it314.web.app](https://ai-interviewer-it314.web.app)
-- **Demo video:** _Pending YouTube upload ([DC-7 / #363](https://github.com/prayag-kachhia/AI-Interviewer/issues/363))_
+- **Demo video:** https://youtu.be/Ei8NnLFEOzg
 - **User guide:** [docs/user-guide.md](docs/user-guide.md)
 - **Contributions:** [docs/contribution.md](docs/contribution.md)
 - **Presentation slides:** [docs/presentation/AI-Interviewer-Group17-slides.pdf](docs/presentation/AI-Interviewer-Group17-slides.pdf)
@@ -162,6 +162,7 @@ apps/web             React 19 + Vite + Tailwind CSS v4, three themes (Swiss, Hau
 | [docs/requirements.md](docs/requirements.md) & [docs/not-implemented.md](docs/not-implemented.md) | SRS, traceability matrix, and partial/deferred/dropped items |
 | [docs/evaluation-benchmark.md](docs/evaluation-benchmark.md) & [docs/quality-review.md](docs/quality-review.md) | Feedback consistency benchmark and 20-session quality review |
 | [docs/testing/](docs/testing/) | Acceptance, GUI, security, coverage, performance, mutation, white-box and black-box test records |
+| [docs/test-plan.md](docs/test-plan.md) & [docs/test-report.md](docs/test-report.md) | Test plan and test execution report |
 | [docs/sprints/](docs/sprints/) & [docs/final-sprints.md](docs/final-sprints.md) | Per-sprint delivery records and task catalogue |
 | [docs/design/README.md](docs/design/README.md) | UI/UX design notes and screenshots across all three themes |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Workflow, PR standard, review pairs, and AI usage rules |

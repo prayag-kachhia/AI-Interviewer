@@ -437,7 +437,7 @@ export async function addTurn(
       }
     }
 
-    throw new Error('Failed to record turn after retrying on unique-index conflict');
+    /* v8 ignore next -- @preserve: unreachable, the last attempt rethrows in the loop (coverage.md) */ throw new Error('Failed to record turn after retrying on unique-index conflict');
   });
 }
 
