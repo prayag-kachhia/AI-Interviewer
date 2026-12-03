@@ -84,12 +84,16 @@ describe('generateNextQuestion through the real Gemini call', () => {
         config: expect.objectContaining({ temperature: 0.7, abortSignal: expect.any(AbortSignal) }),
       })
     );
-    expect(recordNextQuestionUsage).toHaveBeenCalledWith('s-1', {
-      promptTokenCount: 120,
-      candidatesTokenCount: 9,
-      thoughtsTokenCount: 4,
-      totalTokenCount: 133,
-    });
+    expect(recordNextQuestionUsage).toHaveBeenCalledWith(
+      's-1',
+      {
+        promptTokenCount: 120,
+        candidatesTokenCount: 9,
+        thoughtsTokenCount: 4,
+        totalTokenCount: 133,
+      },
+      'gemini-4-hydrogen'
+    );
     expect(addTurn).toHaveBeenCalledWith('s-1', 'u-1', 'AI', 'What is a closure?');
     expect(turn).toEqual({ speaker: 'AI', text: 'What is a closure?' });
   });

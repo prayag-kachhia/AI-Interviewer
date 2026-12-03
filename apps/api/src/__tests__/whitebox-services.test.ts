@@ -1132,6 +1132,10 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
       const created = await generateNextQuestion('s-live-gemini', 'u1');
       expect(created.text).toBe('Tell me about caching strategies?');
 
+      // Production pins the primary and the fallback text model to Flash, so a failure is tried once.
+      process.env.GEMINI_INTERVIEWER_MODEL = 'gemini-3.8-flash';
+      process.env.GEMINI_FALLBACK_MODEL = 'gemini-3.8-flash';
+      const callsBeforeFailures = geminiGenerateContentMock.mock.calls.length;
       geminiGenerateContentMock.mockRejectedValueOnce(
         Object.assign(new Error('timed out'), { name: 'TimeoutError' })
       );
@@ -1141,6 +1145,12 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
 
       geminiGenerateContentMock.mockRejectedValueOnce(new Error('quota 429'));
       await expect(generateNextQuestion('s-live-gemini', 'u1')).rejects.toThrow('quota 429');
+      expect(geminiGenerateContentMock.mock.calls.length).toBe(callsBeforeFailures + 2);
+      expect(
+        geminiGenerateContentMock.mock.calls.slice(callsBeforeFailures).map(([args]) => args.model)
+      ).toEqual(['gemini-3.8-flash', 'gemini-3.8-flash']);
+      delete process.env.GEMINI_INTERVIEWER_MODEL;
+      delete process.env.GEMINI_FALLBACK_MODEL;
 
       const heuristic = extractResumeHeuristically(`Alex Morgan
 alex@example.com
