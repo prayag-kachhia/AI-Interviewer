@@ -196,8 +196,6 @@ export const endSession = async (
   return data;
 };
 
-export const endInterviewSession = endSession;
-
 export const deleteSession = async (
   sessionId: string
 ): Promise<{ success: boolean; message?: string }> => {

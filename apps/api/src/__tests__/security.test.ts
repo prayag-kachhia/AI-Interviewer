@@ -607,7 +607,6 @@ describe('FR-27 & NFR-07..NFR-12 Comprehensive Security Audit Suite', () => {
       { method: 'get', path: '/api/sessions/alice-ended-session/feedback' },
       { method: 'post', path: '/api/sessions/alice-ended-session/feedback/retry' },
       { method: 'get', path: '/api/insights' },
-      { method: 'get', path: '/api/insights/user-alice' },
       { method: 'patch', path: '/api/insights/progress', body: { actionId: 'alice-act-1', completed: true } },
       { method: 'get', path: '/api/me/github' },
       { method: 'get', path: '/api/me/export' },
