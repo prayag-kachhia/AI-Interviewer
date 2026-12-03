@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { PerformanceGraph, type PerformancePoint } from './PerformanceGraph';
 
@@ -18,11 +18,12 @@ async function renderAndHoverLatest() {
   );
   const chart = view.container.querySelector('.recharts-wrapper') as HTMLElement;
   // The test chart is 400px wide, so the right-hand side is nearest the latest interview.
-  await act(async () => {
+  // Recharts may ignore a hover before its first layout, so hover again until the tooltip shows.
+  await waitFor(() => {
     fireEvent.mouseMove(chart, { clientX: 300, clientY: 100 });
+    expect(view.container.querySelector('.recharts-active-dot circle')).not.toBeNull();
+    expect(view.container.querySelector('.recharts-tooltip-wrapper')).toHaveTextContent('Frontend Engineer');
   });
-  // Recharts renders the tooltip and active dot on the following update.
-  await act(async () => {});
   return { ...view, onSelectSession };
 }
 

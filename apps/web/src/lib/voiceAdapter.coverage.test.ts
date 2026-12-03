@@ -123,4 +123,23 @@ describe('BrowserWebSpeechVoiceAdapter (coverage)', () => {
     expect(callbacks.onError).not.toHaveBeenCalled();
     adapter.disconnect();
   });
+
+  it('releases the microphone on disconnect even if closing the audio context fails', async () => {
+    setSynth(makeSynth());
+    const close = vi.fn().mockRejectedValue(new Error('already closed'));
+    vi.stubGlobal(
+      'AudioContext',
+      class extends MockAudioContext {
+        close = close;
+      },
+    );
+    micTrack.stop.mockClear();
+    const adapter = new BrowserWebSpeechVoiceAdapter();
+    await adapter.connect('s1', makeCallbacks());
+
+    adapter.disconnect();
+    await Promise.resolve();
+    expect(close).toHaveBeenCalled();
+    expect(micTrack.stop).toHaveBeenCalled();
+  });
 });
