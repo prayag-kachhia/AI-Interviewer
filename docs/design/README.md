@@ -63,5 +63,5 @@ On a phone (390 px wide): [dashboard](screens/mobile-swiss-dashboard.png),
 
 - Sentence-case labels; no all-caps monospace labels. Monospace only for timers and scores.
 - Show only data the app really has: no fake telemetry, latency readouts or camera feeds.
-- Non-audio screens target WCAG 2.1 AA (NFR-14); 13 component tests run an automated axe
+- Non-audio screens target WCAG 2.1 AA (NFR-14); 14 component test files run an automated axe
   accessibility check (PN-5).

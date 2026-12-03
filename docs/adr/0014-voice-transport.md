@@ -37,3 +37,8 @@ We isolate all voice transport behind a slim `VoiceSessionAdapter` interface (`c
 - **Zero Client Secrets or Prompt Tampering:** Neither `GEMINI_API_KEY` nor interviewer system instructions are writable from browser devtools.
 - **Consistent Interview Quality:** Live, browser-fallback, and typed interviews follow the exact same resume-aware briefing, guardrails, and non-repetition logic.
 - **Trade-offs:** Browser fallback trades Gemini Live's full-duplex audio and sub-second barge-in for turn-by-turn HTTP latency (`gemini-3.8-flash`) and Web Speech browser compatibility (`Chrome`/`Edge`), while `VI-2` subsequently hooks `TranscriptAccumulator` into Gemini Live's streamed text chunks so Live turns persist identically to fallback turns.
+
+## Update, 3 Dec 2026
+
+The voice token's session cap is 20 minutes, not 30 (`VOICE_TOKEN_TTL_MINUTES` in
+`voice-provider.service.ts`). The single use and the 2-minute start window are unchanged.

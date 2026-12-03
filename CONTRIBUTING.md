@@ -31,9 +31,10 @@ AI assistants, but if you can't explain your change, it doesn't get merged.
   endpoint or token format.
 - **Vendor code is quarantined:** Gemini is called only from one service per job under
   `apps/api/src/services/`: `gemini.service.ts` (resume analysis), `evaluator.service.ts`
-  (feedback), `interviewer.service.ts` (next question), `insights.service.ts` (improvement guide) and
-  `voice-provider.service.ts` (the voice token). The browser reaches Gemini Live only with that short-lived token, in
-  `apps/web/src/lib/geminiLiveAdapter.ts`.
+  (feedback), `interviewer.service.ts` (next question), `insights.service.ts` (improvement guide),
+  `resume-match.service.ts` (resume against a job description), `github.service.ts` (GitHub PR
+  summaries) and `voice-provider.service.ts` (the voice token). The browser reaches Gemini Live
+  only with that short-lived token, in `apps/web/src/lib/geminiLiveAdapter.ts`.
 - **Placeholder code is marked `STUB`** with the owning slice named.
 
 ## Making a change

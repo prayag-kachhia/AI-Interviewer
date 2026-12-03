@@ -13,22 +13,24 @@ in `docs/codebase-guide.md`.
     `src/services/` (logic and database) → `prisma/schema.prisma` (tables).
   - `src/middleware/auth.ts`: checks the Supabase token and sets `req.user`. `adminAuth.ts` gates
     the owner dashboard (`ADMIN_EMAILS`, 404 for everyone else).
-    `rate-limit.ts` sets per-user hourly limits on the Gemini-backed routes (429 when over; in
-    memory, so per instance).
+    `rate-limit.ts` sets per-user hourly limits on voice tokens, next questions, resume analysis
+    and feedback retries (429 when over; in memory, so per instance).
     `security-headers.ts` adds the security headers to every API response.
   - `src/db.ts` is the Prisma client. `src/errors.ts` holds `AppError`, `NotFoundError` and
     `getUserResourceOr404`.
   - Gemini is called only from services: `gemini.service.ts` (resume), `interviewer.service.ts`
     (next question), `evaluator.service.ts` (grading), `insights.service.ts` (improvement guide),
-    `resume-match.service.ts` (resume against a job description). `briefing.service.ts` writes
-    the interviewer's instructions for every mode, and `voice-provider.service.ts` mints the
-    Gemini Live token. `github.service.ts` is the only caller of the GitHub API.
-  - `src/worker.ts`: the job worker (`session.ended`, `insights.refresh`, `retention.purge`,
-    `github.analyze`; the names live in `services/job-types.ts`). It runs inside the API process;
-    jobs are rows in the `jobs` table.
+    `resume-match.service.ts` (resume against a job description), `github.service.ts` (GitHub PR
+    summaries). `briefing.service.ts` writes the interviewer's instructions for every mode, and
+    `voice-provider.service.ts` mints the Gemini Live token. `github.service.ts` is also the only
+    caller of the GitHub API.
+  - `src/worker.ts`: the job worker (`session.ended`, `session.sweep`, `insights.refresh`,
+    `retention.purge`, `github.analyze`; the names live in `services/job-types.ts`). It runs inside
+    the API process; jobs are rows in the `jobs` table.
   - `src/__tests__/`: Vitest + Supertest. Gemini is always mocked.
   - `scripts/`: `evaluate.ts`, `bench.ts` (feedback quality), `latency.ts` (voice response time),
-    `cost.ts` (Gemini cost per interview), `export-review.ts` (quality-review export).
+    `cost.ts` (Gemini cost per interview), `export-review.ts` (quality-review export),
+    `performance.ts` (API load and cold start; `perf`).
 - `apps/web`: React 19 + Vite + react-router + Tailwind CSS v4.
   - `src/screens/<name>/`: one folder per screen, holding its component, hook and tests.
   - `src/components/ui/`: the shared UI primitives. Build screens from these and the theme's
@@ -41,9 +43,10 @@ in `docs/codebase-guide.md`.
   - `src/lib/geminiLiveAdapter.ts`: the Gemini Live adapter. The room connects it first and falls
     back to the browser-speech adapter if it fails.
   - `src/context/AuthContext.tsx`: Supabase sign-in.
-  - `e2e/`: the Playwright golden-path test and its fake Gemini (`fake-gemini.ts`).
-- `packages/contracts`: Zod schemas shared by both apps (roles, session, turn, feedback). A change
-  here affects both apps.
+  - `e2e/`: the Playwright end-to-end specs (`*.e2e.ts`: the golden path and other flows) and
+    their fake Gemini (`fake-gemini.ts`).
+- `packages/contracts`: Zod schemas shared by both apps (roles, session, turn, feedback, insights,
+  admin, resume match, GitHub). A change here affects both apps.
 - `spike/`: the Gemini Live prototype. Reference only; not part of the apps.
 
 A typical request goes: screen → `lib/api.ts` → route → service → Prisma model.
@@ -56,7 +59,7 @@ bun run dev         # API on :3000, web on :5173
 bun run typecheck   # required: Bun and Vite don't check types
 bun run test
 bun run --filter @interview/api db:generate   # after editing schema.prisma
-bun run --filter @interview/web e2e           # end-to-end test (see docs/guides/local-setup.md)
+bun run --filter @interview/web e2e --project=chromium   # end-to-end tests, Chromium as in CI (see docs/guides/local-setup.md)
 ```
 
 ## Rules
