@@ -2,7 +2,7 @@
 
 > **Document ID:** DC-1 (Issue [#357](https://github.com/prayag-kachhia/AI-Interviewer/issues/357))  
 > **Traces to:** [Software Requirements Specification (`docs/requirements.md`)](requirements.md), [Use Cases (`docs/use-cases.md`)](use-cases.md), [Final Sprints Catalogue (`docs/final-sprints.md`)](final-sprints.md)  
-> **Codebase verified on:** `main` (`e8c7604`)  
+> **Codebase verified on:** `main` (`fe2c460`)  
 > **For Acceptance Testing (`TS-7`, #353):** Each implemented story below defines user-observable acceptance criteria verifiable on the deployed site. Stories marked **Not Implemented** (`Dropped`, `Deferred`, or `Open / Pending`) are explicitly highlighted in [Section 7](#7-stories-not-implemented).
 
 ---
@@ -37,7 +37,7 @@
 - **Traces to:** `FR-06`, `FR-27` · **Issues:** `#2` (L1), `#10` (LS2), `#24`, `#28`
 - **Status:** **Implemented**
 - **Acceptance Criteria:**
-  - `/interview/new` lists the roles from `@interview/contracts` (`software-engineer`, `data-analyst`, `backend-developer`).
+  - `/new-interview` lists the roles from `@interview/contracts` (`software-engineer`, `data-analyst`, `backend-developer`).
   - Submitting a valid role creates a `LIVE` `Session` row (`POST /api/sessions` -> `201`) and navigates to `/interview/:sessionId`.
   - Submitting an unknown `roleId` returns HTTP `400`.
   - Fetching, mutating, or listing turns for another user's `sessionId` returns HTTP `404` (never `403`).
@@ -134,7 +134,7 @@
 - **Traces to:** `FR-07`, `NFR-13` · **Issues:** `#132` (P-4), `#133` (P-5), `#134` (P-6), `#135` (P-7), `#136` (P-8)
 - **Status:** **Implemented**
 - **Acceptance Criteria:**
-  - Choosing a role on `/interview/new` reveals its tailored focus chips, optional experience level (`entry` / `mid` / `senior`), optional company input, and interview mode (`voice` / `typed`).
+  - Choosing a role on `/new-interview` reveals its tailored focus chips, optional experience level (`entry` / `mid` / `senior`), optional company input, and interview mode (`voice` / `typed`).
   - Switching roles clears incompatible focus selections; invalid `focus` / `level` / `mode` inputs return HTTP `400`.
   - Selected `focus`, `company`, and `level` appear in the interviewer briefing.
 
@@ -181,12 +181,12 @@
 ### US-4.7 — Password Reset, Stay Signed In, Data Export & GitHub Portfolio Link
 - **Story:** As a candidate, I want to reset a forgotten password, control whether my login survives closing the browser, export all my platform data, and connect my GitHub account for open-source context, so that I have full account control and richer personalization.
 - **Traces to:** `FR-04`, `FR-05`, `FR-10`, `FR-28` · **Issues:** `#192` (VM-9), `#194` (VM-11), `#195` (VM-12), `#197` (RJ-3), `#198` (RJ-4)
-- **Status:** **Implemented** *(Note on `FR-04`: password reset sends an emailed recovery link via Supabase rather than a 6-digit typed OTP code)*
+- **Status:** **Partial / Open on Main** *(`FR-04` is Partial in the requirements matrix: password reset sends an emailed recovery link via Supabase rather than a 6-digit typed OTP code. The other criteria are implemented.)*
 - **Acceptance Criteria:**
   - Unchecking **Stay signed in** persists Supabase tokens in `sessionStorage` so closing the browser clears authentication (`FR-05`).
   - `/reset-password` enforces password strength checks and shows a clear error banner when opened without a valid recovery session.
   - `GET /api/me/export` downloads `my-data-export.json` containing profile, resumes, sessions, turns, feedback, improvement plan, GitHub profile, and resume matches.
-  - Linking GitHub via OAuth enqueues `github.analyze`, storing public repos, stars, and contributions in `GithubProfile` (with 24-hour refresh throttle and rate-limit backoff).
+  - Linking GitHub via OAuth enqueues `github.analyze`, which keeps only meaningful merged public PRs (deterministic rules), summarizes each with Gemini, and stores them in `GithubProfile` (with 24-hour refresh throttle and rate-limit backoff); `/profile` shows the summary card from `GET /api/me/github`, and up to the top 3 highlights enter the interviewer briefing (`FR-10`, `VM-13` / PR `#396`).
 
 ### US-4.8 — Wired Voice Adapter, Live Countdown, Failure Screen & Prompt Guardrails
 - **Story:** As a candidate in a live interview, I want clear visual countdown and voice feedback states, resilient fallback options if my mic/connection fails, and protection against off-topic drift, so that sessions remain reliable and focused.
@@ -208,7 +208,7 @@
 - **Traces to:** `FR-11`, `FR-08` · **Issues:** `#160` (PK-9), `#243` (RJ-11)
 - **Status:** **Implemented**
 - **Acceptance Criteria:**
-  - Optional Job Description textarea (up to 4,000 chars) on `/interview/new` persists as `Session.jobContext` (`400` if longer) and enters the briefing wrapped as untrusted domain data.
+  - Optional Job Description textarea (up to 4,000 chars) on `/new-interview` persists as `Session.jobContext` (`400` if longer) and enters the briefing wrapped as untrusted domain data.
   - Uploading a non-resume PDF (such as an invoice, menu, or syllabus) returns HTTP `400` (`looksLikeResume === false`) and is not stored in `resumes`.
 
 ### US-5.2 — Transcript Integrity Protection & Early-End Reason
@@ -217,14 +217,14 @@
 - **Status:** **Implemented**
 - **Acceptance Criteria:**
   - `POST /api/sessions/:id/turns` enforces session ownership (`404`), `LIVE` status (`409`), 4,000-character max text length (`400`), server timestamps, and retry-safe `turnIndex` uniqueness.
-  - Clicking **End Interview** opens `EndConfirmationDialog` with radio choices (*Technical issue*, *Ran out of time*, *Too hard*, *Too easy*, *Practice done*) plus *Prefer not to say*, persisting valid `endReason` on `Session`.
+  - Clicking **End Interview** opens `EndConfirmationDialog` with radio choices (*Finished early*, *Technical problem*, *Need to stop*, *Other*) plus *Decline to give a reason / Prefer not to say*, persisting valid `endReason` on `Session`.
 
 ### US-5.3 — Mic Check, AudioWorklet Capture, Thinking Silence Cue & 2-Min Wrap-Up
 - **Story:** As a candidate taking a voice interview, I want to test my mic before starting, get gentle encouragement if I pause to think, and experience a natural 2-minute closing wrap-up, so that sessions never fail on mic issues or end abruptly mid-sentence.
 - **Traces to:** `FR-12`, `DR-01`, `NFR-13` · **Issues:** `#143` (VI-4), `#144` (VI-5), `#145` (VI-6), `#151` (K-6), `#152` (K-7), `#153` (K-8)
 - **Status:** **Implemented**
 - **Acceptance Criteria:**
-  - `MicCheck` displays live audio levels and lets the user switch audio input devices on `/interview/new`.
+  - `MicCheck` displays live audio levels and lets the user switch audio input devices on `/new-interview`.
   - During a voice interview, 9 seconds of silence after AI playback triggers a brief encouragement prompt (`#145`, `#296` fixed).
   - At `≤ 120` seconds remaining, a wrap-up cue tells the interviewer to begin closing (`#151`).
 
@@ -247,18 +247,19 @@
 ### US-5.6 — Keep This Interview & 30-Day Retention Purge
 - **Story:** As a candidate, I want to mark specific interviews to be kept beyond 30 days while knowing older unmarked sessions purge automatically, so that I retain important practice records without indefinite data retention.
 - **Traces to:** `FR-29`, `NFR-11` · **Issues:** `#190` (VM-6), `#191` (VM-7)
-- **Status:** **Implemented** *(Note on `NFR-11`: retention purge covers `ENDED` sessions; abandoned `LIVE` sessions await Sprint 6 `FX-1` `#329`)*
+- **Status:** **Implemented** *(Note on `NFR-11`: abandoned `LIVE` sessions are ended by the periodic `session.sweep` job (`FX-1`, PR `#405`) and then fall under the same purge)*
 - **Acceptance Criteria:**
-  - Toggling **Keep beyond 30 days** (`PATCH /api/sessions/:id/keep`) flips `Session.keep`.
-  - Daily `retention.purge` job deletes `ENDED` sessions older than 30 days where `keep = false`, leaving `keep = true` sessions untouched.
+  - Toggling **Keep interview** / **Unkeep interview** (`PATCH /api/sessions/:id/keep`) flips `Session.keep`.
+  - Daily `retention.purge` job deletes `ENDED` sessions whose `endedAt` is older than 30 days where `keep = false`, leaving `keep = true` sessions untouched.
 
 ### US-5.7 — Owner Platform Dashboard & Token Cost Tracking
 - **Story:** As the platform owner, I want a protected dashboard reporting session counts, durations, role score averages, and Gemini token costs, so that I can monitor usage and keep spending within our student budget.
 - **Traces to:** `FR-32`, `NFR-16` · **Issues:** `#166` (S-8), `#201` (RJ-10)
-- **Status:** **Implemented** *(Note: token costs are recorded in `Feedback.usage`; `NFR-16` budget ceiling `OI-2` and endpoint rate limiting `#167` remain in progress)*
+- **Status:** **Partial / Open on Main** *(`FR-32` is Partial: `/admin` does not show session durations or token costs. Token usage is recorded in `Feedback.usage` and priced offline by `apps/api/scripts/cost.ts`; the `OI-2` ceiling is still a proposal against a modelled cost; endpoint rate limiting `#167` merged in PR `#390`.)*
 - **Acceptance Criteria:**
   - Users in `ADMIN_EMAILS` with verified email access `/admin` (`GET /api/admin/stats` -> `200 OK`); any other caller receives HTTP `404`.
-  - Dashboard displays KPI metrics, daily charts, role averages, session durations, and recorded LLM usage/cost figures.
+  - Dashboard displays KPI metrics (total users, feedback ready/failed counts), a 14-day daily interview chart, and average scores by role.
+  - *(Not built)* Session durations and recorded LLM usage/cost figures on the dashboard.
 
 ### US-5.8 — Multi-Theme UI Revamp, Accessibility & End-to-End CI Verification
 - **Story:** As any candidate (including keyboard and screen-reader users), I want a cohesive, high-contrast interface across Swiss, Haute, and Graphite themes verified by automated accessibility and E2E tests, so that the platform is intuitive and dependable.
@@ -266,32 +267,32 @@
 - **Status:** **Implemented**
 - **Acceptance Criteria:**
   - Theme switcher persists `swiss`, `haute`, and `graphite` themes with no flash of wrong theme.
-  - Automated `vitest-axe` and `styles.contrast.test.ts` checks pass across all screens without WCAG violations.
+  - Automated `vitest-axe` checks pass on 12 of the 14 screens (all but `AdminDashboard` and `ResumeMatch`, which have no axe assertions yet) plus `Navbar` and `ThemeSwitcher`, and `styles.contrast.test.ts` checks pass for all three themes.
   - Playwright golden-path E2E test passes in CI using fake Gemini.
 
 ### US-5.9 — Resume-vs-Job-Description Match Comparison
 - **Story:** As a candidate applying for a job posting, I want to compare my uploaded resume against a pasted job description and view a weighted fit score, keyword gaps, and tailored suggestions, so that I can improve my resume before interviewing.
 - **Traces to:** `FR-34`, `FR-27` · **Issues:** `#292` (RJ-14), `#293` (RJ-15), `#294` (RJ-16)
-- **Status:** **Partial / Open on Main** *(Contracts, Postgres migration, keyword fallback, Gemini grading service, and `POST`/`GET`/`DELETE /api/resume/:id/matches` API are merged on `main`; the frontend match screen `RJ-16` in PR `#326` is not yet merged to `main`.)*
+- **Status:** **Implemented** *(Contracts, Postgres migration, keyword fallback, Gemini grading service, and `POST`/`GET`/`DELETE /api/resume/:id/matches` API are merged on `main`, and the frontend match screen `RJ-16` (PR `#326`) merged on 2 Dec 2026 at `/resume-match`.)*
 - **Acceptance Criteria:**
   - `POST /api/resume/:id/matches` accepts 1–4,000 char `jobDescription`, enforces resume ownership (`404`), returns 4 weighted category scores (`0–100`), missing keywords, strengths, gaps, and suggestions, and falls back transparently to `scoreKeywordResumeMatch` if Gemini is unavailable.
-  - *(Pending `RJ-16` merge)* Web UI displays saved and new resume match reports to the owning candidate only.
+  - The `/resume-match` web screen displays saved and new resume match reports to the owning candidate only.
 
 ---
 
 ## 6. Sprint 6 — Bug Fixes, Prompt Hardening & Acceptance Verification (Active Sprint)
 
-Sprint 6 (`#329`–`#374`) focuses on final bug fixes (`FX-1`–`FX-19`), security/test coverage suites (`TS-1`–`TS-10`), and project documentation (`DC-1`–`DC-9`) before final submission. Notable candidate-facing fixes queued/open in Sprint 6 include:
-- **`#333` (`FX-5`)**: Pass `remainingSeconds` in typed mode `/next-question` calls so typed interviews receive the 2-minute wrap-up cue (`FR-30`, `DR-01`).
-- **`#343` (`FX-15`)**: Reject client-submitted `AI` turns on `POST /turns` in typed mode and make `/next-question` repeat-safe (`NFR-10`).
-- **`#342` (`FX-14`)**: Wrap user-supplied text (resume, JD, company, transcript) in data markers with data-not-instructions rules, 20k char cap, and `CandidateProfile.safeParse` guard in `briefing.service.ts` (`NFR-10`).
-- **`#329`–`#341`, `#344`–`#346`, `#374`**: Server-side abandonment sweep (`FX-1`), hidden-tab pause (`FX-2`), no-answers feedback card (`FX-3`), level-aware grading (`FX-4`), latency timer fix (`FX-6`), retry backoff (`FX-7`), upload 413/400 errors (`FX-8`), safe account delete (`FX-9`), retry ending UI (`FX-10`), 404 page/polish (`FX-11`), dead code/security headers (`FX-12`, `FX-13`), stretch features (`FX-16`–`FX-18`), and chart label fixes (`FX-19`).
+Sprint 6 (`#329`–`#374`) focuses on final bug fixes (`FX-1`–`FX-19`), security/test coverage suites (`TS-1`–`TS-10`), and project documentation (`DC-1`–`DC-9`) before final submission. Notable candidate-facing fixes in Sprint 6 include (status on `main` at `fe2c460`):
+- **`#333` (`FX-5`)**: Pass `remainingSeconds` in typed mode `/next-question` calls so typed interviews receive the 2-minute wrap-up cue (`FR-30`, `DR-01`). *Merged in PR `#376`.*
+- **`#343` (`FX-15`)**: Reject client-submitted `AI` turns on `POST /turns` in typed mode and make `/next-question` repeat-safe (`NFR-10`). *Merged in PR `#378`.*
+- **`#342` (`FX-14`)**: Wrap user-supplied text (resume, JD, company, transcript) in data markers with data-not-instructions rules, 20k char cap, and `CandidateProfile.safeParse` guard in `briefing.service.ts` (`NFR-10`). *Merged in PR `#380`.*
+- **`#329`–`#341`, `#344`–`#346`, `#374`**: Server-side abandonment sweep (`FX-1`), hidden-tab pause (`FX-2`), no-answers feedback card (`FX-3`), level-aware grading (`FX-4`), latency timer fix (`FX-6`), retry backoff (`FX-7`), upload 413/400 errors (`FX-8`), safe account delete (`FX-9`), retry ending UI (`FX-10`), 404 page/polish (`FX-11`), dead code/security headers (`FX-12`, `FX-13`), stretch features (`FX-16`–`FX-18`), and chart label fixes (`FX-19`). *All merged except the stretch features `FX-16` (`#344`) and `FX-18` (`#346`).*
 
 ---
 
 ## 7. Stories Not Implemented
 
-The following planned stories / requirements are **not implemented on `main`** as of this snapshot and **must not be tested as working features in `TS-7`** (unless merged before acceptance testing runs):
+The planned stories / requirements in §7.1–7.2 are **not implemented on `main`** as of this snapshot and **must not be tested as working features in `TS-7`**. §7.3 records items that were open when this list was first written and have since merged:
 
 ### 7.1 Dropped
 1. **US-X1 — Placement Cell Aggregate Cohort Dashboard (`FR-33`, `OI-6`, Issue `#274` / `RJ-13`) — DROPPED**
@@ -309,16 +310,18 @@ The following planned stories / requirements are **not implemented on `main`** a
    - *Story:* As a candidate, I wanted a points-based cosmetic store and a live interactive code-editor DSA interview round.
    - *Reason:* Cut from Sprint 4/5 scope early to protect voice stability, rubric quality, and typed mode reliability.
 
-### 7.3 Planned Sprint 5 Stories Not Yet Implemented on `main`
-5. **US-X5 — Dedicated "Practise a Weak Topic" Targeted Session (`V-9`, Issue `#187`) — NOT IMPLEMENTED (Open)**
+### 7.3 Planned Sprint 5 Stories Merged After This Document Was First Written
+These four items were open when DC-1 was first written and have since merged to `main` (verified at `fe2c460`). They keep their `US-X` IDs so references from the TS-7 acceptance baseline still resolve.
+
+5. **US-X5 — Dedicated "Practise a Weak Topic" Targeted Session (`V-9`, Issue `#187`) — IMPLEMENTED (PR `#383`)**
    - *Story:* As a candidate viewing a weak topic on `/guide`, I wanted a one-click button to launch a targeted mini-interview drilling that specific weakness.
-   - *Reason:* Issue `#187` remains open in Sprint 5; `/guide` currently supports viewing weaknesses, resources, and tracking roadmap checkboxes only.
-6. **US-X6 — Judge GitHub Contribution Depth & Inject into Briefing (`VM-13`, Issue `#196`) — NOT IMPLEMENTED (Open)**
+   - *Status:* Issue `#187` closed by PR `#383` (merged 3 Dec 2026); `/guide` now links a weak topic to `/new-interview` with a matching focus.
+6. **US-X6 — Judge GitHub Contribution Depth & Inject into Briefing (`VM-13`, Issue `#196`) — IMPLEMENTED (PR `#396`)**
    - *Story:* As a candidate with linked GitHub activity, I wanted the AI interviewer to filter meaningful open-source contributions and ask targeted questions about my merged PRs.
-   - *Reason:* `VM-11` (`#194`) and `VM-12` (`#195`) link GitHub OAuth and persist `GithubProfile`, but `#196` (scoring meaningful contributions and injecting them into `briefing.service.ts`) remains open and unmerged.
-7. **US-X7 — Rate-Limit Gemini-Backed API Endpoints (`S-9`, Issue `#167`, `NFR-16`) — NOT IMPLEMENTED (Open)**
+   - *Status:* Issue `#196` closed by PR `#396` (merged 2 Dec 2026): meaningful merged PRs are filtered and summarized, and up to the top 3 highlights enter `briefing.service.ts` (`FR-10`, see `US-4.7`).
+7. **US-X7 — Rate-Limit Gemini-Backed API Endpoints (`S-9`, Issue `#167`, `NFR-16`) — IMPLEMENTED (PR `#390`)**
    - *Story:* As a platform owner, I wanted explicit per-user rate limiting on Gemini-backed HTTP endpoints (`voice-token`, `next-question`, `resume/analyze`, `resume/:id/matches`) to cap abuse and LLM spend.
-   - *Reason:* Issue `#167` remains open in Sprint 5; cost controls currently rely on Cloud Run scale-to-zero, GCP billing alerts, and server-side token usage tracking (`#166`).
-8. **US-X8 — Resume-vs-JD Web Screen (`RJ-16`, Issue `#294`, `FR-34`) — PARTIAL (API Done, Web Screen Unmerged)**
+   - *Status:* Issue `#167` closed by PR `#390` (merged 2 Dec 2026): per-user hourly limits cover `voice-token`, `next-question`, `resume/analyze` and `feedback/retry`. `POST /api/resume/:id/matches` also calls Gemini but has no limiter.
+8. **US-X8 — Resume-vs-JD Web Screen (`RJ-16`, Issue `#294`, `FR-34`) — IMPLEMENTED (PR `#326`)**
    - *Story:* As a candidate, I wanted a web screen to paste a job description against my resume and inspect my match score, gaps, and suggestions visually.
-   - *Reason:* Backend (`#292`, `#293`) is merged on `main`, while the web screen PR `#326` (`apps/web/src/screens/resume-match`) is still open.
+   - *Status:* Backend (`#292`, `#293`) and the web screen PR `#326` (`apps/web/src/screens/resume-match`, merged 2 Dec 2026) are on `main`; covered by `US-5.9`.
