@@ -57,12 +57,24 @@ describe('ThemeProvider', () => {
     expect(root).not.toHaveClass('dark');
     expect(root).not.toHaveClass('graphite');
     expect(localStorage.getItem('theme')).toBe('light');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set Graphite' }));
+    expect(root).toHaveClass('dark', 'graphite');
+    expect(localStorage.getItem('theme')).toBe('graphite');
   });
 
   it('ignores a saved value it does not know', () => {
     localStorage.setItem('theme', 'sepia');
     render(<ThemeProvider><Probe /></ThemeProvider>);
     expect(['light', 'dark']).toContain(screen.getAllByRole('button')[0].textContent);
+  });
+
+  it('provides safe defaults when useTheme is called outside ThemeProvider', () => {
+    render(<Probe />);
+    const toggleBtn = screen.getByRole('button', { name: 'dark' });
+    fireEvent.click(toggleBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Set Graphite' }));
+    expect(toggleBtn).toHaveTextContent('dark');
   });
 
   it('falls back to system preference when localStorage.getItem throws', () => {
