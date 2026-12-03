@@ -213,10 +213,7 @@ export async function matchResumeWithJobDescription(
     }
 
     for (const expected of RESUME_MATCH_CATEGORIES) {
-      // Defensive: the schema's category enum plus the exactly-4-unique check above already
-      // guarantee every category is present; excluded from coverage (docs/testing/coverage.md).
-      /* v8 ignore next -- @preserve */
-      if (!unique.has(expected.category)) {
+      /* v8 ignore next -- @preserve: defensive, the enum and the 4-unique check above guarantee it (coverage.md) */ if (!unique.has(expected.category)) {
         throw new Error(`Missing required category: ${expected.category}`);
       }
     }
