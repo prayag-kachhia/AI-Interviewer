@@ -12,9 +12,9 @@ import {
 import type { z } from 'zod';
 import { supabase } from './supabase';
 import type {
+  MeResponse,
   ResumeMatchResponse,
-  ResumeMatchesListResponse,
-  ResumeResponse,
+  ResumeMatchesListResponse,  ResumeResponse,
   RolesResponse,
   SessionResponse,
   SessionsListResponse,
@@ -101,8 +101,8 @@ export const deleteResumeMatch = async (
 // Authenticated application-profile endpoints.
 // Supabase Auth handles sign-in/sign-up/sign-out in AuthContext; these
 // endpoints never receive a password from the browser.
-export const getMe = async (): Promise<{ success: boolean; data: any }> => {
-  const { data } = await api.get('/auth/me');
+export const getMe = async (): Promise<MeResponse> => {
+  const { data } = await api.get<MeResponse>('/auth/me');
   return data;
 };
 
