@@ -9,12 +9,15 @@
     "start": "bun src/server.ts",
     "db:migrate": "prisma migrate deploy",
     "test": "vitest run src/",
+    "test:coverage": "vitest run src/ --coverage",
+    "test:mutation": "stryker run",
     "typecheck": "tsc --noEmit -p .",
     "db:generate": "prisma generate",
     "postinstall": "prisma generate",
     "worker": "bun src/worker.ts",
     "bench": "bun scripts/bench.ts",
     "latency": "bun scripts/latency.ts",
+    "perf": "bun scripts/performance.ts",
     "quality:export": "bun scripts/export-review.ts"
   },
   "keywords": [],
@@ -37,12 +40,15 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/multer": "^2.2.0",
     "@types/node": "^26.6.2",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "@vitest/coverage-v8": "5.0.2",
     "supertest": "^7.3.0",
     "typescript": "~6.0.3",
     "vitest": "^5.0.2"

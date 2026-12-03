@@ -135,12 +135,13 @@ describe('Supabase Authentication & Account Management', () => {
     expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
-  it('links an existing unlinked application user by matching email', async () => {
+  it('links an existing unlinked application user by matching email when email is confirmed', async () => {
     __getUserMock.mockResolvedValueOnce({
       data: {
         user: {
           id: 'supabase-google-1',
           email: 'alice@example.com',
+          email_confirmed_at: '2026-11-17T00:00:00Z',
           user_metadata: { full_name: 'Alice Cooper' },
         },
       },
@@ -176,6 +177,79 @@ describe('Supabase Authentication & Account Management', () => {
       where: { id: 'local-alice' },
       data: { supabaseUserId: 'supabase-google-1' },
     });
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses to link an existing unlinked application user when email is unconfirmed', async () => {
+    __getUserMock.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: 'supabase-unconfirmed-1',
+          email: 'alice@example.com',
+          email_confirmed_at: null,
+          confirmed_at: null,
+          user_metadata: { full_name: 'Attacker' },
+        },
+      },
+      error: null,
+    });
+
+    const unlinkedLocalUser = {
+      id: 'local-alice',
+      supabaseUserId: null,
+      email: 'alice@example.com',
+      name: 'Alice',
+    };
+
+    (prisma.user.findUnique as any)
+      .mockResolvedValueOnce(null) // lookup by supabaseUserId
+      .mockResolvedValueOnce(unlinkedLocalUser); // lookup by email
+
+    const res = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', 'Bearer unconfirmed-token');
+
+    expect(res.status).toBe(401);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toBe('Email confirmation is required to link an existing account');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses to link by email when only phone verification populated confirmed_at', async () => {
+    __getUserMock.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: 'supabase-phone-only-1',
+          email: 'alice@example.com',
+          email_confirmed_at: null,
+          phone_confirmed_at: '2026-11-17T00:00:00Z',
+          confirmed_at: '2026-11-17T00:00:00Z',
+          user_metadata: { full_name: 'Phone Only User' },
+        },
+      },
+      error: null,
+    });
+
+    const unlinkedLocalUser = {
+      id: 'local-alice',
+      supabaseUserId: null,
+      email: 'alice@example.com',
+      name: 'Alice',
+    };
+
+    (prisma.user.findUnique as any)
+      .mockResolvedValueOnce(null) // lookup by supabaseUserId
+      .mockResolvedValueOnce(unlinkedLocalUser); // lookup by email
+
+    const res = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', 'Bearer phone-only-token');
+
+    expect(res.status).toBe(401);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toBe('Email confirmation is required to link an existing account');
+    expect(prisma.user.update).not.toHaveBeenCalled();
     expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
@@ -331,22 +405,69 @@ describe('Supabase Authentication & Account Management', () => {
       expect(typeof (prisma.$transaction as any).mock.calls[0][0]).toBe('function');
     });
 
-    it('rolls back the transaction and returns HTTP 500 when Supabase deletion fails', async () => {
+    it('commits local database deletion before calling Supabase user deletion', async () => {
+      const events: string[] = [];
+
+      (prisma.$transaction as any).mockImplementationOnce(
+        async (callback: (transaction: typeof tx) => Promise<void>) => {
+          events.push('tx:start');
+          await callback(tx);
+          events.push('tx:commit');
+        }
+      );
+
+      tx.user.deleteMany.mockImplementationOnce(async () => {
+        events.push('db:deleteMany');
+        return { count: 1 };
+      });
+
+      __deleteUserMock.mockImplementationOnce(async () => {
+        events.push('supabase:deleteUser');
+        return { data: {}, error: null };
+      });
+
+      const response = await request(app)
+        .delete('/api/auth/account')
+        .set('Authorization', 'Bearer valid-token');
+
+      expect(response.status).toBe(204);
+      expect(events).toEqual([
+        'tx:start',
+        'db:deleteMany',
+        'tx:commit',
+        'supabase:deleteUser',
+      ]);
+    });
+
+    it('prevents Supabase deletion and returns HTTP 500 when the database transaction fails', async () => {
+      (prisma.$transaction as any).mockRejectedValueOnce(
+        new Error('Database transaction failed')
+      );
+
+      const response = await request(app)
+        .delete('/api/auth/account')
+        .set('Authorization', 'Bearer valid-token');
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({
+        success: false,
+        message: 'Failed to delete account. Please try again.',
+      });
+      expect(__deleteUserMock).not.toHaveBeenCalled();
+    });
+
+    it('commits local deletion and returns a retryable HTTP 500 when Supabase deletion fails', async () => {
       const supabaseError = new Error('Supabase Auth service unavailable');
       __deleteUserMock.mockResolvedValueOnce({
         data: null,
         error: supabaseError,
       });
 
-      let transactionAborted = false;
+      let transactionCommitted = false;
       (prisma.$transaction as any).mockImplementationOnce(
         async (callback: (transaction: typeof tx) => Promise<void>) => {
-          try {
-            await callback(tx);
-          } catch (err) {
-            transactionAborted = true;
-            throw err;
-          }
+          await callback(tx);
+          transactionCommitted = true;
         }
       );
 
@@ -360,7 +481,7 @@ describe('Supabase Authentication & Account Management', () => {
         message: 'Failed to delete account. Please try again.',
       });
 
-      expect(transactionAborted).toBe(true);
+      expect(transactionCommitted).toBe(true);
       expect(tx.user.deleteMany).toHaveBeenCalledWith({
         where: { id: 'local-user-a' },
       });
@@ -396,8 +517,9 @@ describe('Supabase Authentication & Account Management', () => {
       expect(__deleteUserMock).toHaveBeenCalledWith('supabase-user-a');
     });
 
-    it('supports successful retry after a previously failed deletion attempt', async () => {
-      // Attempt 1: Supabase fails
+    it('supports safe retry after partial deletion when local user data is already deleted', async () => {
+      // Attempt 1: Local DB deletion succeeds, Supabase deletion fails
+      (prisma.user.findUnique as any).mockResolvedValueOnce(authenticatedUser);
       __deleteUserMock.mockResolvedValueOnce({
         data: null,
         error: new Error('Temporary gateway error'),
@@ -408,8 +530,17 @@ describe('Supabase Authentication & Account Management', () => {
         .set('Authorization', 'Bearer valid-token');
 
       expect(firstResponse.status).toBe(500);
+      expect(firstResponse.body).toEqual({
+        success: false,
+        message: 'Failed to delete account. Please try again.',
+      });
+      expect(tx.user.deleteMany).toHaveBeenCalledWith({
+        where: { id: 'local-user-a' },
+      });
 
-      // Attempt 2: Retry succeeds
+      // Attempt 2: Local user is now gone from DB; retry must NOT recreate or link by email
+      (prisma.user.findUnique as any).mockResolvedValueOnce(null);
+      tx.user.deleteMany.mockResolvedValueOnce({ count: 0 });
       __deleteUserMock.mockResolvedValueOnce({
         data: {},
         error: null,
@@ -420,8 +551,16 @@ describe('Supabase Authentication & Account Management', () => {
         .set('Authorization', 'Bearer valid-token');
 
       expect(retryResponse.status).toBe(204);
-      expect(tx.user.deleteMany).toHaveBeenCalledTimes(2);
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).toHaveBeenLastCalledWith({
+        where: { supabaseUserId: 'supabase-user-a' },
+      });
+      expect(tx.user.deleteMany).toHaveBeenLastCalledWith({
+        where: { supabaseUserId: 'supabase-user-a' },
+      });
       expect(__deleteUserMock).toHaveBeenCalledTimes(2);
+      expect(__deleteUserMock).toHaveBeenLastCalledWith('supabase-user-a');
     });
 
     it('repeated local cleanup does not produce an unnecessary record-not-found failure', async () => {
@@ -455,6 +594,72 @@ describe('Supabase Authentication & Account Management', () => {
       });
       expect(__deleteUserMock).toHaveBeenCalledWith('supabase-user-a');
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('successfully retries deletion even if normal auth recreated an empty local account after partial failure', async () => {
+      const originalUser = {
+        id: 'local-user-retry-empty',
+        supabaseUserId: 'supabase-user-retry-empty',
+        email: 'retry-empty@example.com',
+        name: 'Retry Empty',
+      };
+      const recreatedEmptyUser = {
+        id: 'local-user-recreated',
+        supabaseUserId: 'supabase-user-retry-empty',
+        email: 'retry-empty@example.com',
+        name: 'Retry Empty',
+      };
+
+      __getUserMock.mockResolvedValue({
+        data: {
+          user: {
+            id: originalUser.supabaseUserId,
+            email: originalUser.email,
+            email_confirmed_at: '2026-11-17T00:00:00Z',
+            user_metadata: { full_name: originalUser.name },
+          },
+        },
+        error: null,
+      });
+
+      // Attempt 1: local DB commits, Supabase deletion fails
+      (prisma.user.findUnique as any).mockResolvedValueOnce(originalUser);
+      __deleteUserMock.mockResolvedValueOnce({
+        data: null,
+        error: new Error('Supabase temporarily unavailable'),
+      });
+
+      const firstDelete = await request(app)
+        .delete('/api/auth/account')
+        .set('Authorization', 'Bearer retry-empty-token');
+      expect(firstDelete.status).toBe(500);
+
+      // Subsequent normal request creates an empty local account
+      (prisma.user.findUnique as any)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(recreatedEmptyUser);
+      (prisma.user.create as any).mockResolvedValueOnce(recreatedEmptyUser);
+
+      const meRes = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', 'Bearer retry-empty-token');
+      expect(meRes.status).toBe(200);
+      expect(prisma.user.create).toHaveBeenCalledTimes(1);
+
+      // Attempt 2: retrying deletion removes the recreated local row and deletes Supabase user
+      (prisma.user.findUnique as any).mockResolvedValueOnce(recreatedEmptyUser);
+      tx.user.deleteMany.mockResolvedValueOnce({ count: 1 });
+      __deleteUserMock.mockResolvedValueOnce({ data: {}, error: null });
+
+      const retryDelete = await request(app)
+        .delete('/api/auth/account')
+        .set('Authorization', 'Bearer retry-empty-token');
+      expect(retryDelete.status).toBe(204);
+      expect(tx.user.deleteMany).toHaveBeenLastCalledWith({
+        where: { id: 'local-user-recreated' },
+      });
+      expect(__deleteUserMock).toHaveBeenLastCalledWith('supabase-user-retry-empty');
     });
   });
 });

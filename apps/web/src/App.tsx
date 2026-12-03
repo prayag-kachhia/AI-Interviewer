@@ -12,6 +12,8 @@ import { ResultsScreen } from './screens/results/ResultsScreen';
 import { HistoryPage } from './screens/history/HistoryPage';
 import { GuidePage } from './screens/guide/GuidePage';
 import { AdminDashboard } from './screens/admin/AdminDashboard';
+import { ResumeMatch } from './screens/resume-match/ResumeMatch';
+import { NotFound } from './screens/not-found/NotFound';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -36,9 +38,12 @@ function App() {
               <Route path="/guide" element={<GuidePage />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/new-interview" element={<NewInterview />} />
+              <Route path="/resume-match" element={<ResumeMatch />} />
               <Route path="/interview/:sessionId" element={<InterviewRoom />} />
               <Route path="/interview/:sessionId/feedback" element={<ResultsScreen />} />
             </Route>
+
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Router>
       </AuthProvider>

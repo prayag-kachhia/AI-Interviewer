@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth';
+import { voiceTokenLimiter, nextQuestionLimiter } from '../middleware/rate-limit';
 import {
   createSession,
   getOwnedSession,
@@ -9,12 +10,12 @@ import {
   endSession,
   deleteSession,
   updateSessionKeep,
-  SessionEndedError,
+  assertSessionActive,
   validateEndReason,
 } from '../services/session.service';
 import { mintVoiceToken } from '../services/voice-provider.service';
-import { briefingFor } from '../services/briefing.service';
-import { generateNextQuestion } from '../services/interviewer.service';
+import { briefingFor, type BriefingOptions } from '../services/briefing.service';
+import { generateNextQuestion, type NextQuestionOptions } from '../services/interviewer.service';
 import { CreateSessionInput, RoleList, ROLES, VoiceToken } from '@interview/contracts';
 
 const router = Router();
@@ -57,15 +58,6 @@ router.get('/:id', authenticate, async (req, res) => {
   res.status(200).json({ success: true, data: { ...session, turns } });
 });
 
-// GET /api/sessions/:id/turns
-router.get('/:id/turns', authenticate, async (req, res) => {
-  const userId = req.user!.id;
-  const id = req.params.id as string;
-
-  const turns = await listTurns(id, userId);
-  res.status(200).json({ success: true, data: turns });
-});
-
 // POST /api/sessions/:id/turns
 router.post('/:id/turns', authenticate, async (req, res) => {
   const userId = req.user!.id;
@@ -87,7 +79,7 @@ router.post('/:id/turns', authenticate, async (req, res) => {
     }
   }
 
-  const turn = await addTurn(id, userId, speaker, text.trim(), latencyMs ?? null);
+  const turn = await addTurn(id, userId, speaker, text.trim(), latencyMs ?? null, { fromClient: true });
   res.status(201).json({ success: true, data: turn });
 });
 
@@ -124,30 +116,50 @@ router.patch('/:id/keep', authenticate, async (req, res) => {
   });
 });
 // POST /api/sessions/:id/voice-token
-router.post('/:id/voice-token', authenticate, async (req, res) => {
+router.post('/:id/voice-token', authenticate, voiceTokenLimiter, async (req, res) => {
   const userId = req.user!.id;
   const id = req.params.id as string;
 
   const session = await getOwnedSession(id, userId);
-  if (session.status !== 'LIVE') {
-    throw new SessionEndedError();
-  }
+  assertSessionActive(session);
 
-  const briefing = await briefingFor(session);
+  const briefingOptions: BriefingOptions = req.user?.githubUsername
+    ? { verifiedGitHubLogin: req.user.githubUsername }
+    : req.user?.isGitHubUser
+      ? {
+          verifiedGitHubLogin: null,
+          isGitHubUser: true,
+          supabaseUserId: req.user.supabaseUserId ?? null,
+        }
+      : { verifiedGitHubLogin: null };
+
+  const briefing = await briefingFor(session, briefingOptions);
 
   const token = await mintVoiceToken({ briefing });
   res.status(200).json({ success: true, data: VoiceToken.parse({ token }) });
 });
 
 // POST /api/sessions/:id/next-question
-router.post('/:id/next-question', authenticate, async (req, res) => {
+router.post('/:id/next-question', authenticate, nextQuestionLimiter, async (req, res) => {
   const userId = req.user!.id;
   const id = req.params.id as string;
   const { remainingSeconds } = req.body ?? {};
 
+  const nextOptions: NextQuestionOptions = {};
+  if (typeof remainingSeconds === 'number') {
+    nextOptions.remainingSeconds = remainingSeconds;
+  }
+  if (req.user?.githubUsername) {
+    nextOptions.verifiedGitHubLogin = req.user.githubUsername;
+  } else if (req.user?.isGitHubUser) {
+    nextOptions.verifiedGitHubLogin = null;
+    nextOptions.isGitHubUser = true;
+    nextOptions.supabaseUserId = req.user.supabaseUserId ?? null;
+  }
+
   const turn =
-    typeof remainingSeconds === 'number'
-      ? await generateNextQuestion(id, userId, { remainingSeconds })
+    Object.keys(nextOptions).length > 0
+      ? await generateNextQuestion(id, userId, nextOptions)
       : await generateNextQuestion(id, userId);
   res.status(200).json({ success: true, data: turn });
 });

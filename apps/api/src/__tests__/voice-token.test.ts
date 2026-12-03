@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../server';
 import prisma from '../db';
 import { mintVoiceToken, VoiceProviderTimeoutError } from '../services/voice-provider.service';
+import { resetRateLimiters } from '../middleware/rate-limit';
 
 vi.mock('@supabase/supabase-js', () => {
   const getUserMock = vi.fn();
@@ -18,6 +19,7 @@ vi.mock('../db', () => ({
     session: { findFirst: vi.fn(), findMany: vi.fn() },
     resume: { findUnique: vi.fn() },
     turn: { findMany: vi.fn() },
+    githubProfile: { findUnique: vi.fn() },
   },
 }));
 
@@ -50,6 +52,7 @@ const OWN_LIVE_SESSION = {
 describe('LS3 — POST /api/sessions/:id/voice-token', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetRateLimiters();
     __getUserMock.mockResolvedValue({
       data: { user: { id: AUTH_USER.supabaseUserId, email: AUTH_USER.email } },
       error: null,
@@ -57,6 +60,7 @@ describe('LS3 — POST /api/sessions/:id/voice-token', () => {
     (prisma.user.findUnique as any).mockResolvedValue({ ...AUTH_USER, passwordHash: 'x' });
     (prisma.session.findMany as any).mockResolvedValue([]);
     (prisma.turn.findMany as any).mockResolvedValue([]);
+    (prisma.githubProfile.findUnique as any).mockReset().mockResolvedValue(null);
   });
 
   it("given the candidate's own session, when a token is requested, then a short-lived token comes back with role briefing", async () => {
@@ -170,6 +174,22 @@ describe('LS3 — POST /api/sessions/:id/voice-token', () => {
     expect(mintVoiceToken).not.toHaveBeenCalled();
   });
 
+  it('given an expired LIVE session, then the API returns 409 and mints nothing (NFR-11)', async () => {
+    (prisma.session.findFirst as any).mockResolvedValueOnce({
+      ...OWN_LIVE_SESSION,
+      status: 'LIVE',
+      startedAt: new Date(Date.now() - 25 * 60 * 1000),
+    });
+
+    const res = await request(app)
+      .post('/api/sessions/sess-1/voice-token')
+      .set('Authorization', 'Bearer valid-supabase-token');
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+    expect(mintVoiceToken).not.toHaveBeenCalled();
+  });
+
   it('given no token, then 401', async () => {
     const res = await request(app).post('/api/sessions/sess-1/voice-token');
     expect(res.status).toBe(401);
@@ -205,6 +225,157 @@ describe('LS3 — POST /api/sessions/:id/voice-token', () => {
       success: false,
       message: 'Voice service unavailable, try again',
     });
+  });
+
+  it('includes top 3 verified GitHub highlights in voice token briefing for GitHub-linked candidate (FR-10, VM-13)', async () => {
+    __getUserMock.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: AUTH_USER.supabaseUserId,
+          email: AUTH_USER.email,
+          app_metadata: { provider: 'github', providers: ['github'] },
+          identities: [
+            {
+              provider: 'github',
+              identity_data: { user_name: 'vishwa-gh' },
+            },
+          ],
+        },
+      },
+      error: null,
+    });
+    (prisma.session.findFirst as any).mockResolvedValueOnce(OWN_LIVE_SESSION);
+    (prisma.githubProfile.findUnique as any).mockResolvedValueOnce({
+      login: 'vishwa-gh',
+      contributions: [
+        {
+          repoName: 'org/alpha',
+          repoUrl: 'https://github.com/org/alpha',
+          repoStars: 500,
+          title: 'Add streaming audio buffer',
+          prNumber: 12,
+          prUrl: 'https://github.com/org/alpha/pull/12',
+          merged: true,
+          additions: 120,
+          deletions: 30,
+          filesChanged: 3,
+          isMeaningful: true,
+          summary: 'Implemented jitter-free streaming audio ring buffer.',
+        },
+        {
+          repoName: 'org/readme-only',
+          repoUrl: 'https://github.com/org/readme-only',
+          repoStars: 9999,
+          title: 'Fix typo',
+          prNumber: 1,
+          prUrl: 'https://github.com/org/readme-only/pull/1',
+          merged: true,
+          additions: 2,
+          deletions: 2,
+          filesChanged: 1,
+          isMeaningful: false,
+        },
+      ],
+    });
+    vi.mocked(mintVoiceToken).mockResolvedValueOnce('auth_tokens/ephemeral-github');
+
+    const res = await request(app)
+      .post('/api/sessions/sess-1/voice-token')
+      .set('Authorization', 'Bearer valid-supabase-token');
+
+    expect(res.status).toBe(200);
+    expect(mintVoiceToken).toHaveBeenCalledWith(
+      expect.objectContaining({
+        briefing: expect.stringContaining('CANDIDATE OPEN-SOURCE GITHUB HIGHLIGHTS'),
+      })
+    );
+    expect(mintVoiceToken).toHaveBeenCalledWith(
+      expect.objectContaining({
+        briefing: expect.stringContaining('Implemented jitter-free streaming audio ring buffer.'),
+      })
+    );
+    expect(mintVoiceToken).toHaveBeenCalledWith(
+      expect.objectContaining({
+        briefing: expect.not.stringContaining('org/readme-only'),
+      })
+    );
+  });
+
+  it('never exposes stale GithubProfile contributions in voice token briefing when user is not GitHub-linked', async () => {
+    __getUserMock.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: AUTH_USER.supabaseUserId,
+          email: AUTH_USER.email,
+          app_metadata: { provider: 'google', providers: ['google'] },
+          identities: [{ provider: 'google', identity_data: { email: AUTH_USER.email } }],
+        },
+      },
+      error: null,
+    });
+    (prisma.session.findFirst as any).mockResolvedValueOnce(OWN_LIVE_SESSION);
+    (prisma.githubProfile.findUnique as any).mockResolvedValue({
+      login: 'stale-gh-user',
+      contributions: [
+        {
+          repoName: 'org/stale-repo',
+          repoUrl: 'https://github.com/org/stale-repo',
+          repoStars: 800,
+          title: 'Stale PR',
+          prNumber: 9,
+          prUrl: 'https://github.com/org/stale-repo/pull/9',
+          merged: true,
+          additions: 100,
+          deletions: 20,
+          filesChanged: 2,
+          isMeaningful: true,
+          summary: 'Stale summary that must never leak.',
+        },
+      ],
+    });
+    vi.mocked(mintVoiceToken).mockResolvedValueOnce('auth_tokens/ephemeral-no-gh');
+
+    const res = await request(app)
+      .post('/api/sessions/sess-1/voice-token')
+      .set('Authorization', 'Bearer valid-supabase-token');
+
+    expect(res.status).toBe(200);
+    expect(prisma.githubProfile.findUnique).not.toHaveBeenCalled();
+    expect(mintVoiceToken).toHaveBeenCalledWith(
+      expect.objectContaining({
+        briefing: expect.not.stringContaining('CANDIDATE OPEN-SOURCE GITHUB HIGHLIGHTS'),
+      })
+    );
+  });
+
+  it('continues minting voice token cleanly if githubProfile lookup fails or profile is missing', async () => {
+    __getUserMock.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: AUTH_USER.supabaseUserId,
+          email: AUTH_USER.email,
+          identities: [{ provider: 'github', identity_data: { user_name: 'vishwa-gh' } }],
+        },
+      },
+      error: null,
+    });
+    (prisma.session.findFirst as any).mockResolvedValueOnce(OWN_LIVE_SESSION);
+    (prisma.githubProfile.findUnique as any).mockRejectedValueOnce(new Error('DB transient failure'));
+    vi.mocked(mintVoiceToken).mockResolvedValueOnce('auth_tokens/ephemeral-resilient');
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const res = await request(app)
+      .post('/api/sessions/sess-1/voice-token')
+      .set('Authorization', 'Bearer valid-supabase-token');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, data: { token: 'auth_tokens/ephemeral-resilient' } });
+    expect(mintVoiceToken).toHaveBeenCalledWith(
+      expect.objectContaining({
+        briefing: expect.not.stringContaining('CANDIDATE OPEN-SOURCE GITHUB HIGHLIGHTS'),
+      })
+    );
+    warnSpy.mockRestore();
   });
 });
 
@@ -305,5 +476,27 @@ describe('LS3 — mintVoiceToken (voice provider client)', () => {
     const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/auth_tokens');
     expect(init.signal).toBeDefined();
+  });
+
+  it('sets expireTime to 20 minutes and newSessionExpireTime to 2 minutes (NFR-11)', async () => {
+    const { mintVoiceToken: realMint, VOICE_TOKEN_TTL_MINUTES } = await vi.importActual<
+      typeof import('../services/voice-provider.service')
+    >('../services/voice-provider.service');
+    expect(VOICE_TOKEN_TTL_MINUTES).toBe(20);
+
+    const fixedNow = new Date('2026-12-03T10:00:00.000Z');
+    const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedNow.getTime());
+    try {
+      const fetchFn = vi.fn(async () => new Response(JSON.stringify({ name: 'auth_tokens/ttl-20' })));
+
+      await realMint({ apiKey: 'test-key', fetchFn: fetchFn as unknown as typeof fetch });
+
+      const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+      const body = JSON.parse(init.body as string);
+      expect(body.expireTime).toBe(new Date(fixedNow.getTime() + 20 * 60 * 1000).toISOString());
+      expect(body.newSessionExpireTime).toBe(new Date(fixedNow.getTime() + 2 * 60 * 1000).toISOString());
+    } finally {
+      dateNowSpy.mockRestore();
+    }
   });
 });

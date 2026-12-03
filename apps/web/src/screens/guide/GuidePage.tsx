@@ -16,7 +16,18 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { getInsights, updateRoadmapProgress } from '../../lib/api';
+import { getTopicPracticeTarget } from '@interview/contracts';
 import type { ImprovementPlan, LearningResource, TopicPlan, TopicScore } from '../../types';
+
+export function buildPracticePath(topic: string): string | null {
+  const target = getTopicPracticeTarget(topic);
+  if (!target) return null;
+  const search = new URLSearchParams({
+    role: target.roleId,
+    focus: target.focus,
+  });
+  return `/new-interview?${search.toString()}`;
+}
 
 export const GuidePage: React.FC = () => {
   const [plan, setPlan] = useState<ImprovementPlan | null>(null);
@@ -252,36 +263,54 @@ export const GuidePage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {topicsToDisplay.map((topic: TopicScore) => (
-            <Card key={topic.topic} className="flex flex-col justify-between">
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle as="h3" className="text-lg">{topic.topic}</CardTitle>
-                  <Badge variant={getScoreBadgeVariant(topic.score)}>
-                    Score: {topic.score} / 5
-                  </Badge>
-                </div>
-                {topic.summary && (
-                  <CardDescription className="text-sm mt-1">
-                    {topic.summary}
-                  </CardDescription>
-                )}
-              </CardHeader>
-              <CardContent className="pt-0">
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex justify-between text-xs text-muted-foreground">
-                    <span>Proficiency</span>
-                    <span>{Math.round((topic.score / 5) * 100)}%</span>
+          {topicsToDisplay.map((topic: TopicScore) => {
+            const practicePath = buildPracticePath(topic.topic);
+            return (
+              <Card key={topic.topic} className="flex flex-col justify-between">
+                <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle as="h3" className="text-lg">{topic.topic}</CardTitle>
+                    <Badge variant={getScoreBadgeVariant(topic.score)}>
+                      Score: {topic.score} / 5
+                    </Badge>
                   </div>
-                  <Progress
-                    value={(topic.score / 5) * 100}
-                    max={100}
-                    aria-label={`${topic.topic} proficiency progress`}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                  {topic.summary && (
+                    <CardDescription className="text-sm mt-1">
+                      {topic.summary}
+                    </CardDescription>
+                  )}
+                </CardHeader>
+                <CardContent className="pt-0 flex flex-col gap-4">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>Proficiency</span>
+                      <span>{Math.round((topic.score / 5) * 100)}%</span>
+                    </div>
+                    <Progress
+                      value={(topic.score / 5) * 100}
+                      max={100}
+                      aria-label={`${topic.topic} proficiency progress`}
+                    />
+                  </div>
+                  {practicePath && (
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate(practicePath)}
+                        className="gap-1.5"
+                      >
+                        Practise this{' '}
+                        <span className="sr-only">({topic.topic})</span>
+                        <ArrowRight className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       </section>
 

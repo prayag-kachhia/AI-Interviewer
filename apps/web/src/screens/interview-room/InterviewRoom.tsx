@@ -40,6 +40,8 @@ export const InterviewRoom: React.FC = () => {
     remainingSeconds,
     loading,
     notFound,
+    loadError,
+    retryLoadSession,
     error,
     voiceWarning,
     connectionFailed,
@@ -49,6 +51,7 @@ export const InterviewRoom: React.FC = () => {
     isCandidateSpeaking,
     isListening,
     isReconnecting,
+    isTabPaused,
     isMuted,
     audioLevel,
     liveCandidateSpeech,
@@ -56,6 +59,8 @@ export const InterviewRoom: React.FC = () => {
     interviewComplete,
     savingTurn,
     ending,
+    endFailed,
+    retryEnding,
     showAccessibilityFallback,
     setShowAccessibilityFallback,
     fallbackSpeechInput,
@@ -103,6 +108,30 @@ export const InterviewRoom: React.FC = () => {
           <Button asChild className="w-full">
             <Link to="/new-interview">Start a New Interview</Link>
           </Button>
+        </Card>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="max-w-md mx-auto my-12 px-4">
+        <Card className="p-6 text-center flex flex-col items-center gap-4">
+          <Alert variant="error" className="text-left">
+            <AlertCircle className="size-4" />
+            <AlertDescription>{loadError}</AlertDescription>
+          </Alert>
+          <p className="text-sm text-muted-foreground">
+            Please check your connection and try loading the interview room again.
+          </p>
+          <div className="flex flex-col gap-2 w-full">
+            <Button type="button" onClick={retryLoadSession} className="w-full">
+              Retry
+            </Button>
+            <Button variant="outline" asChild className="w-full">
+              <Link to="/dashboard">Back to Dashboard</Link>
+            </Button>
+          </div>
         </Card>
       </div>
     );
@@ -161,7 +190,21 @@ export const InterviewRoom: React.FC = () => {
       {error && (
         <Alert variant="error">
           <AlertCircle className="size-4" />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            {endFailed && status === 'LIVE' && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={retryEnding}
+                disabled={ending}
+                loading={ending}
+              >
+                Retry ending
+              </Button>
+            )}
+          </AlertDescription>
         </Alert>
       )}
 
@@ -169,6 +212,13 @@ export const InterviewRoom: React.FC = () => {
         <Alert variant="warning">
           <Loader2 className="size-4 animate-spin" />
           <AlertDescription>Reconnecting… Please hold on.</AlertDescription>
+        </Alert>
+      )}
+
+      {isTabPaused && status === 'LIVE' && !isReconnecting && !connectionFailed && (
+        <Alert variant="info">
+          <AlertCircle className="size-4" />
+          <AlertDescription>Interview paused while tab is hidden. Return to this tab to resume.</AlertDescription>
         </Alert>
       )}
 

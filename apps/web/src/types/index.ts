@@ -1,3 +1,4 @@
+
 export type {
   CandidateProfile,
   Role,
@@ -13,8 +14,18 @@ export type {
   InsightTopic,
   UpdateRoadmapProgressInput,
   CategoryScore,
+  GitHubContributionsSummary,
+  GitHubContributionSummaryItem,
 } from '@interview/contracts';
-import type { CandidateProfile, Role, Session, Turn, ImprovementPlan, CategoryScore } from '@interview/contracts';
+
+import type {
+  CandidateProfile,
+  Role,
+  Session,
+  Turn,
+  CategoryScore,
+  ResumeMatch,
+} from '@interview/contracts';
 
 export interface User {
   id: string;
@@ -22,14 +33,24 @@ export interface User {
   email: string;
 }
 
-export interface AuthResponse {
-  success: boolean;
-  message?: string;
-  data?: {
-    token: string;
-    user: User;
-  };
+export interface MeProfile {
+  id: string;
+  supabaseUserId: string | null;
+  name: string;
+  email: string;
+  isAdmin: boolean;
+  githubUsername: string | null;
 }
+
+export type MeResponse =
+  | {
+      success: true;
+      data: MeProfile;
+    }
+  | {
+      success: false;
+      message: string;
+    };
 
 export interface ResumeData {
   resumeId: string;
@@ -97,8 +118,33 @@ export interface TurnsListResponse {
   data?: TurnData[];
 }
 
-export interface InsightsResponse {
+// ---------------------------------------------------------------------------
+// Resume Match (FR-34, RJ-16)
+// ---------------------------------------------------------------------------
+
+export {
+  JOB_DESCRIPTION_MAX,
+  RESUME_MATCH_CATEGORIES,
+  RESUME_MATCH_CATEGORY_WEIGHTS,
+  CreateResumeMatchInput,
+  ResumeMatchSource,
+  ResumeMatchCategoryScore,
+  ResumeMatchResult,
+  ResumeMatch,
+} from '@interview/contracts';
+
+export type {
+  ResumeMatchCategory,
+} from '@interview/contracts';
+
+export interface ResumeMatchResponse {
   success: boolean;
   message?: string;
-  data?: ImprovementPlan;
+  data?: ResumeMatch;
+}
+
+export interface ResumeMatchesListResponse {
+  success: boolean;
+  message?: string;
+  data?: ResumeMatch[];
 }

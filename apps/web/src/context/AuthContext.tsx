@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, startTransition, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { deleteUserAccount, getMe } from '../lib/api';
 import { getStaySignedIn, setStaySignedIn, clearAuthStorage } from '../lib/authStorage';
@@ -53,7 +53,7 @@ export interface AuthContextType {
   ) => Promise<{ success: boolean; message?: string; url?: string | null }>;
   refreshIdentities: () => Promise<LinkedIdentity[]>;
   signOut: () => Promise<void>;
-  deleteAccount: () => Promise<{ success: boolean; message?: string }>;
+  deleteAccount: (onDeleted?: () => void) => Promise<{ success: boolean; message?: string }>;
   resetPasswordForEmail: (
     email: string
   ) => Promise<{ success: boolean; message?: string }>;
@@ -81,7 +81,7 @@ const AuthContext = createContext<AuthContextType>({
   linkGitHubIdentity: async () => ({ success: false }),
   refreshIdentities: async () => [],
   signOut: async () => { },
-  deleteAccount: async () => ({ success: false }),
+  deleteAccount: async (_onDeleted) => ({ success: false }),
   resetPasswordForEmail: async () => ({ success: false }),
   updatePassword: async () => ({ success: false }),
   verifyOtp: async () => ({ success: false }),
@@ -283,7 +283,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       } else {
         resetSyncState();
         if (isCurrent) {
-          setUser(null);
+          startTransition(() => {
+            setUser(null);
+          });
         }
         localStorage.removeItem('selectedRole');
       }
@@ -673,7 +675,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     }
   };
-  const deleteAccount = async () => {
+  const deleteAccount = async (onDeleted?: () => void) => {
     try {
       const res = await deleteUserAccount();
 
@@ -689,8 +691,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         sessionStorage.removeItem('selectedRole');
 
         if (mountedRef.current) {
-          setUser(null);
+          startTransition(() => {
+            setUser(null);
+          });
         }
+      }
+
+      // Navigate only after auth state and storage are cleared so Login does not redirect away.
+      try {
+        onDeleted?.();
+      } catch (err) {
+        console.error('Post-deletion navigation failed:', err);
       }
 
       return {

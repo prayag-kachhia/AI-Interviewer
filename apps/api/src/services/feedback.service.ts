@@ -4,6 +4,7 @@ import prisma from '../db';
 import { AppError } from '../errors';
 import {
   evaluateTranscript,
+  NoCandidateAnswersError,
   type EvaluatorOptions,
   type EvaluationUsageMetadata,
 } from './evaluator.service';
@@ -11,6 +12,32 @@ import { getOwnedSession } from './session.service';
 import { isTransientError, MAX_ATTEMPTS, enqueueJob } from './job-queue.service';
 
 export type FeedbackStatus = 'pending' | 'ready' | 'failed';
+
+export type EvaluatorDifficulty = 'basic' | 'intermediate' | 'advanced';
+
+const SESSION_LEVEL_TO_DIFFICULTY: Record<string, EvaluatorDifficulty> = {
+  entry: 'basic',
+  mid: 'intermediate',
+  senior: 'advanced',
+};
+
+/**
+ * Maps a stored session experience level (`entry` | `mid` | `senior`) to the
+ * evaluator's difficulty setting (`basic` | `intermediate` | `advanced`).
+ * Missing or unexpected values return `undefined` to preserve default grading.
+ */
+export function mapSessionLevelToDifficulty(
+  level?: string | null
+): EvaluatorDifficulty | undefined {
+  if (typeof level !== 'string') {
+    return undefined;
+  }
+  const normalized = level.trim().toLowerCase();
+  if (!Object.hasOwn(SESSION_LEVEL_TO_DIFFICULTY, normalized)) {
+    return undefined;
+  }
+  return SESSION_LEVEL_TO_DIFFICULTY[normalized];
+}
 
 export class FeedbackRetryConflictError extends AppError {
   constructor(message: string = 'Only failed feedback evaluations can be retried') {
@@ -291,6 +318,9 @@ export async function getFeedbackForSession(sessionId: string, userId: string): 
     summary: row.summary ?? undefined,
     scores: scoresData,
     perAnswer: perAnswerData,
+    ...(row.status === 'failed' && row.error === 'no_answers'
+      ? { error: 'no_answers' }
+      : {}),
   });
 }
 
@@ -310,11 +340,24 @@ export async function handleSessionEnded(job: Job, options: EvaluatorOptions = {
     where: { id: job.sessionId },
     include: { turns: { orderBy: { turnIndex: 'asc' } } },
   });
+  const hasCandidateAnswers = session.turns.some(
+    (t) => t.speaker === 'CANDIDATE' && t.text.trim().length > 0
+  );
+  if (!hasCandidateAnswers) {
+    await saveFeedback({
+      sessionId: session.id,
+      status: 'failed',
+      error: 'no_answers',
+    });
+    return;
+  }
   try {
+    const difficulty = mapSessionLevelToDifficulty(session.level);
     const evaluation = await evaluateTranscript(
       {
         roleId: session.role,
         turns: session.turns,
+        difficulty,
         jobContext: session.jobContext ?? undefined,
       },
       options
@@ -343,6 +386,14 @@ export async function handleSessionEnded(job: Job, options: EvaluatorOptions = {
       payload: { userId: session.userId },
     });
   } catch (error) {
+    if (error instanceof NoCandidateAnswersError) {
+      await saveFeedback({
+        sessionId: session.id,
+        status: 'failed',
+        error: 'no_answers',
+      });
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     const shouldFailFeedback = !isTransientError(error) || job.attempts >= MAX_ATTEMPTS;
     if (shouldFailFeedback) {
@@ -372,6 +423,7 @@ export async function retryFeedbackEvaluation(
       where: {
         sessionId,
         status: 'failed',
+        OR: [{ error: null }, { error: { not: 'no_answers' } }],
       },
       data: {
         status: 'pending',

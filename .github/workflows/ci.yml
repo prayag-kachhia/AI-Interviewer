@@ -52,8 +52,48 @@ jobs:
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
 
-      - name: Test
-        run: bun run test
+      - name: Test with coverage
+        run: |
+          status=0
+          bun run --filter @interview/api test:coverage || status=$?
+          bun run --filter @interview/web test:coverage || status=$?
+          exit $status
+
+      - name: Publish coverage summary
+        if: always()
+        run: |
+          node <<'EOF'
+          const fs = require("node:fs");
+          const out = process.env.GITHUB_STEP_SUMMARY;
+          if (!out) process.exit(0);
+          const rows = [
+            ["@interview/api", "apps/api/coverage/coverage-summary.json"],
+            ["@interview/web", "apps/web/coverage/coverage-summary.json"],
+          ];
+          const fmt = (m) => `${m.pct.toFixed(2)}% (${m.covered}/${m.total})`;
+          const lines = [
+            "## Code Coverage Summary",
+            "",
+            "| Package | Statements | Branches | Functions | Lines |",
+            "|---|---|---|---|---|",
+          ];
+          for (const [name, file] of rows) {
+            let total = null;
+            if (fs.existsSync(file)) {
+              try {
+                total = JSON.parse(fs.readFileSync(file, "utf8")).total ?? null;
+              } catch {
+                total = null;
+              }
+            }
+            if (!total) {
+              lines.push(`| \`${name}\` | not generated | not generated | not generated | not generated |`);
+              continue;
+            }
+            lines.push(`| \`${name}\` | ${fmt(total.statements)} | ${fmt(total.branches)} | ${fmt(total.functions)} | ${fmt(total.lines)} |`);
+          }
+          fs.appendFileSync(out, lines.join("\n") + "\n");
+          EOF
 
       - name: Build web
         run: bun run --filter @interview/web build
@@ -91,10 +131,9 @@ jobs:
           docker logs api
           exit 1
 
-  # The golden path in a real browser (P-14): sign in, upload a resume, a typed interview with
-  # two answers, end it, read the feedback. Runs against this job's own Postgres, with Gemini
-  # replaced by apps/web/e2e/fake-gemini.ts. Sign-in uses the real Supabase project with a
-  # dedicated test account (E2E_EMAIL / E2E_PASSWORD secrets) and the public anon key.
+  # GUI end-to-end suite: real browsers against this job's own Postgres, with Gemini
+  # replaced by apps/web/e2e/fake-gemini.ts. Sign-in uses the real Supabase project
+  # with a dedicated test account (E2E_EMAIL / E2E_PASSWORD secrets) and public anon key.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -137,13 +176,20 @@ jobs:
       - name: Apply migrations to the e2e database
         run: bun run --filter @interview/api db:migrate
 
+      - name: Verify E2E credentials
+        run: |
+          test -n "$SUPABASE_URL" || (echo "SUPABASE_URL is missing" && exit 1)
+          test -n "$SUPABASE_ANON_KEY" || (echo "SUPABASE_ANON_KEY is missing" && exit 1)
+          test -n "$E2E_EMAIL" || (echo "E2E_EMAIL secret is missing" && exit 1)
+          test -n "$E2E_PASSWORD" || (echo "E2E_PASSWORD secret is missing" && exit 1)
+
       - name: Install Chromium
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
 
-      - name: Run the golden path
+      - name: Run Playwright E2E tests (Chromium)
         working-directory: apps/web
-        run: npx playwright test
+        run: npx playwright test --project=chromium
 
       - name: Keep the trace if it failed
         if: failure()
