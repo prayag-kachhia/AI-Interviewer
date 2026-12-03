@@ -5,6 +5,7 @@ import prisma from '../db';
 import { extractTextFromPdfBuffer } from '../services/pdf.service';
 import { MAX_TURN_TEXT_LENGTH } from '../services/session.service';
 import { calculatePhaseTiming } from '../services/briefing.service';
+import { resetRateLimiters } from '../middleware/rate-limit';
 
 const mockGenerateContent = vi.fn();
 
@@ -18,11 +19,17 @@ vi.mock('@google/genai', () => ({
   }),
 }));
 
-vi.mock('../services/pdf.service', () => ({
-  extractTextFromPdfBuffer: vi.fn().mockResolvedValue(
-    'Jane Doe\njane.doe@example.com\n+1 (555) 123-4567\nSkills:\nTypeScript, Node.js, PostgreSQL\nExperience:\nSoftware Engineer at Tech Corp'
-  ),
-}));
+// Keep the real `%PDF-` header check (isPdfBuffer) so file-type partitions hit the real gate;
+// only the text extraction is stubbed.
+vi.mock('../services/pdf.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/pdf.service')>();
+  return {
+    ...actual,
+    extractTextFromPdfBuffer: vi.fn().mockResolvedValue(
+      'Jane Doe\njane.doe@example.com\n+1 (555) 123-4567\nSkills:\nTypeScript, Node.js, PostgreSQL\nExperience:\nSoftware Engineer at Tech Corp'
+    ),
+  };
+});
 
 vi.mock('@supabase/supabase-js', () => {
   const getUserMock = vi.fn();
@@ -66,6 +73,8 @@ vi.mock('../db', () => ({
     feedback: {
       findUnique: vi.fn().mockResolvedValue(null),
       update: vi.fn(),
+      updateMany: vi.fn(),
+      create: vi.fn(),
     },
     $transaction: vi.fn(),
   },
@@ -93,6 +102,8 @@ describe('TS-6 — Black-Box System Tests: Equivalence Classes & Boundary Values
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // /analyze allows 5 uploads per user per hour; section 1 sends more than that.
+    resetRateLimiters();
     process.env = { ...originalEnv };
     delete process.env.GEMINI_API_KEY;
 
@@ -134,7 +145,7 @@ describe('TS-6 — Black-Box System Tests: Equivalence Classes & Boundary Values
       endedAt: null,
       createdAt: new Date(),
     }));
-    (prisma.session.findFirst as any).mockResolvedValue({
+    const liveSession = {
       id: 'sess-bb-live',
       userId: AUTH_USER.id,
       role: 'software-engineer',
@@ -148,7 +159,8 @@ describe('TS-6 — Black-Box System Tests: Equivalence Classes & Boundary Values
       startedAt: new Date(Date.now() - 60_000),
       endedAt: null,
       createdAt: new Date(Date.now() - 60_000),
-    });
+    };
+    (prisma.session.findFirst as any).mockResolvedValue(liveSession);
     (prisma.turn.findFirst as any).mockResolvedValue(null);
     (prisma.turn.findMany as any).mockResolvedValue([]);
     (prisma.turn.count as any).mockResolvedValue(0);
@@ -157,8 +169,12 @@ describe('TS-6 — Black-Box System Tests: Equivalence Classes & Boundary Values
       ...data,
       createdAt: new Date(),
     }));
+    // Fake transaction client: the same model mocks, plus the session row lock
+    // (SELECT ... FOR UPDATE) that turn writes and usage recording take.
     (prisma.$transaction as any).mockImplementation(async (callback: any) => {
       const tx = {
+        ...prisma,
+        $queryRaw: vi.fn().mockResolvedValue([liveSession]),
         resumeMatch: {
           create: vi.fn(async ({ data }: any) => ({
             id: 'match-bb-1',
@@ -285,8 +301,7 @@ describe('TS-6 — Black-Box System Tests: Equivalence Classes & Boundary Values
       expect(res.body.success).toBe(true);
     });
 
-    it('BB-RES-09: rejects 5 MB + 1 byte upload boundary (max + 1 = 5,242,881 bytes)', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    it('BB-RES-09: rejects 5 MB + 1 byte upload boundary with HTTP 413 (max + 1 = 5,242,881 bytes)', async () => {
       const oversizedBuffer = Buffer.alloc(FIVE_MB + 1, 0x20);
       oversizedBuffer.write('%PDF-1.4', 0);
 
@@ -298,11 +313,12 @@ describe('TS-6 — Black-Box System Tests: Equivalence Classes & Boundary Values
           contentType: 'application/pdf',
         });
 
-      errSpy.mockRestore();
-      // Known gap #336 (FX-8): main currently returns 500 for unhandled Multer LIMIT_FILE_SIZE;
-      // after FX-8 merges this becomes 413 Payload Too Large.
-      expect([413, 500]).toContain(res.status);
-      expect(res.body.success).toBe(false);
+      // FX-8 (#336) maps multer's LIMIT_FILE_SIZE to 413 with a JSON message (was an unhandled 500).
+      expect(res.status).toBe(413);
+      expect(res.body).toEqual({
+        success: false,
+        message: 'File too large. Maximum allowed size is 5 MB.',
+      });
     });
   });
 
