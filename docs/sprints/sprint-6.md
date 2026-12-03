@@ -1,7 +1,7 @@
 # Sprint 6 — Final Fixes, Testing & Submission Documents
 
 > **Dates:** Wed 2 Dec – Thu 3 Dec 2026 *(planned from the 19 Nov code review, re-checked on `main` at `0dd93a6` on 2 Dec, updated against `main` at `6e19dae` on 3 Dec; `FX-1`, `FX-9`, `FX-11`, `FX-12`, `TS-1`, `TS-9`, `D-3` and `V-9` re-checked against `main` at `fe2c460` on 3 Dec)*  
-> **GitHub Milestone:** [Sprint 6](https://github.com/prayag-kachhia/AI-Interviewer/milestone/6) — Due `2026-12-03`, At submission on 3 Dec *(38 closed, 2 open: the stretch items `FX-16` and `FX-18`; `FX-20` merged behind configuration; Milestone 5 fully closed)*  
+> **GitHub Milestone:** [Sprint 6](https://github.com/prayag-kachhia/AI-Interviewer/milestone/6) — Due `2026-12-03`, Closed on 3 Dec *(40 closed: 38 completed, and the stretch items `FX-16` and `FX-18` closed as not planned; `FX-20` merged behind configuration)*  
 > **Source:** GitHub Milestone 6, [`docs/codebase-guide.md`](../codebase-guide.md#14-known-gaps-be-honest-about-these), [`docs/requirements.md`](../requirements.md), [`docs/contribution.md`](../contribution.md)
 
 ## Goal
@@ -51,9 +51,9 @@ Close the functional, security, and UI gaps surfaced in the 19 Nov / 2 Dec codeb
 | **V-9** *(M5)* | [#187](https://github.com/prayag-kachhia/AI-Interviewer/issues/187) | Ved | PR [#383](https://github.com/prayag-kachhia/AI-Interviewer/pull/383) | Practise a weak topic from the improvement guide |
 | **D-3** *(M5)* | [#44](https://github.com/prayag-kachhia/AI-Interviewer/issues/44) | Ved | PR [#409](https://github.com/prayag-kachhia/AI-Interviewer/pull/409) | README and user guide (`docs/user-guide.md`) |
 
-### Still Open at Submission (`2` in Milestone 6)
+### Not Done at Submission
 
-- `FX-16` (#344, manage resumes, stretch) and `FX-18` (#346, compare with last time, stretch; PR [#373](https://github.com/prayag-kachhia/AI-Interviewer/pull/373) not merged).
+- `FX-16` (#344, manage resumes) and `FX-18` (#346, compare with last time; PR [#373](https://github.com/prayag-kachhia/AI-Interviewer/pull/373) not merged): stretch items, closed as not planned at submission.
 - *(Closed:)* `FX-20` (#398, Gemini 4 Hydrogen text features): PR [#400](https://github.com/prayag-kachhia/AI-Interviewer/pull/400) is merged behind configuration; production pins `gemini-3.8-flash` until its five-run consistency check passes.
 - Everything else closed on 3 Dec: `TS-2`–`TS-6`, `DC-7` (demo video), `P-19` (final touch-ups) and, in Milestone 5, `D-4` (#204).
 
@@ -76,7 +76,7 @@ Close the functional, security, and UI gaps surfaced in the 19 Nov / 2 Dec codeb
 
 - **`FX-1` (#329) and `FX-9` (#337) landed on the last day:** PR [#388](https://github.com/prayag-kachhia/AI-Interviewer/pull/388) (`FX-9`) merged at 15:55 IST and PR [#405](https://github.com/prayag-kachhia/AI-Interviewer/pull/405) (`FX-1`) at 18:27 IST on 3 Dec; `FX-11` (PR [#379](https://github.com/prayag-kachhia/AI-Interviewer/pull/379), 19:34 IST) and `FX-12` (PR [#381](https://github.com/prayag-kachhia/AI-Interviewer/pull/381), 20:41 IST) followed.
 - **Testing and submission tasks landed on the last evening:** `TS-2` (#384), `TS-3` (#410), `TS-4` (#385), `TS-5` (#412), `TS-6` (#387) and `D-4` (#325) merged on 3 Dec. `main` had moved under four of them (#384, #385, #387, #325), so the lead added fix commits on top of the authors' work before merging. The demo video (`DC-7`) is on YouTube: https://youtu.be/Ei8NnLFEOzg.
-- **Still open at submission:** `FX-16` and `FX-18` (stretch; PR #373 not merged).
+- **Closed as not planned:** the stretch items `FX-16` and `FX-18` (PR #373 not merged).
 - **`FX-20` merged behind configuration (#400):** the code supports Gemini 4 Hydrogen with a Flash fallback, but production pins `gemini-3.8-flash` until the five-run consistency check passes; Hydrogen also costs about 2.4× more per evaluation.
 
 ## Sequence Diagram — Sprint 6 Hardening, Rate Limits & Error Recovery
