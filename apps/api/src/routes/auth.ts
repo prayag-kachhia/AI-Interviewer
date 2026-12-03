@@ -1,10 +1,5 @@
 import { Router } from 'express';
-import {
-  authenticate,
-  clearAccountDeletionPending,
-  createAuthMiddleware,
-  markAccountDeletionPending,
-} from '../middleware/auth';
+import { authenticate, createAuthMiddleware } from '../middleware/auth';
 import prisma from '../db';
 import { getSupabaseClient } from '../supabase';
 import { isVerifiedAdmin } from '../services/admin.service';
@@ -85,9 +80,6 @@ router.delete('/account', authenticateForAccountDeletion, async (req, res) => {
     return;
   }
 
-  let localTxCommitted = false;
-  markAccountDeletionPending(supabaseUserId);
-
   try {
     await prisma.$transaction(async (tx) => {
       // User relations are configured with onDelete: Cascade.
@@ -97,7 +89,6 @@ router.delete('/account', authenticateForAccountDeletion, async (req, res) => {
         where: userId ? { id: userId } : { supabaseUserId },
       });
     });
-    localTxCommitted = true;
 
     // Delete the Supabase Auth user only after the local DB transaction commits.
     // If this fails, the local data stays deleted and the user can safely retry
@@ -110,9 +101,6 @@ router.delete('/account', authenticateForAccountDeletion, async (req, res) => {
 
     res.status(204).send();
   } catch (error) {
-    if (!localTxCommitted) {
-      clearAccountDeletionPending(supabaseUserId);
-    }
     console.error('Account deletion failed:', error);
 
     res.status(500).json({

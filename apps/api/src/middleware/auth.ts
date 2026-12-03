@@ -10,49 +10,6 @@ export interface AuthenticateOptions {
   skipUserProvisioning?: boolean;
 }
 
-const DELETION_GUARD_TTL_MS = 15 * 60 * 1000;
-const MAX_DELETION_GUARD_ENTRIES = 10_000;
-const pendingOrCompletedDeletions = new Map<string, number>();
-
-function pruneExpiredDeletions(now: number): void {
-  for (const [id, expiresAt] of pendingOrCompletedDeletions) {
-    if (expiresAt <= now) {
-      pendingOrCompletedDeletions.delete(id);
-    }
-  }
-}
-
-export function isAccountDeletionPending(supabaseUserId: string): boolean {
-  const expiresAt = pendingOrCompletedDeletions.get(supabaseUserId);
-  if (expiresAt === undefined) return false;
-  if (expiresAt <= Date.now()) {
-    pendingOrCompletedDeletions.delete(supabaseUserId);
-    return false;
-  }
-  return true;
-}
-
-export function markAccountDeletionPending(supabaseUserId: string): void {
-  const now = Date.now();
-  pruneExpiredDeletions(now);
-  if (
-    !pendingOrCompletedDeletions.has(supabaseUserId) &&
-    pendingOrCompletedDeletions.size >= MAX_DELETION_GUARD_ENTRIES
-  ) {
-    const oldestKey = pendingOrCompletedDeletions.keys().next().value;
-    if (oldestKey !== undefined) {
-      pendingOrCompletedDeletions.delete(oldestKey);
-    }
-  }
-  // Re-insert so insertion order reflects recency for bounded eviction.
-  pendingOrCompletedDeletions.delete(supabaseUserId);
-  pendingOrCompletedDeletions.set(supabaseUserId, now + DELETION_GUARD_TTL_MS);
-}
-
-export function clearAccountDeletionPending(supabaseUserId: string): void {
-  pendingOrCompletedDeletions.delete(supabaseUserId);
-}
-
 /**
  * Creates an authentication middleware instance.
  *
@@ -67,8 +24,6 @@ export const createAuthMiddleware = (options: AuthenticateOptions = {}) => {
   const conflictMessage = status === 404 ? 'Not found' : 'This email is linked to another authentication account';
   const unconfirmedLinkMessage =
     status === 404 ? 'Not found' : 'Email confirmation is required to link an existing account';
-  const accountDeletedMessage =
-    status === 404 ? 'Not found' : 'Account deletion is in progress or pending completion';
 
   return async (
     req: Request,
@@ -102,21 +57,6 @@ export const createAuthMiddleware = (options: AuthenticateOptions = {}) => {
         return;
       }
 
-      const rejectIfDeletionPending = (supabaseUserId: string): boolean => {
-        if (!options.skipUserProvisioning && isAccountDeletionPending(supabaseUserId)) {
-          res.status(status).json({
-            success: false,
-            message: options.unauthorizedMessage || accountDeletedMessage,
-          });
-          return true;
-        }
-        return false;
-      };
-
-      if (rejectIfDeletionPending(user.id)) {
-        return;
-      }
-
       const email = user.email?.trim().toLowerCase();
       if (!email) {
         res.status(status).json({
@@ -136,17 +76,9 @@ export const createAuthMiddleware = (options: AuthenticateOptions = {}) => {
       });
 
       if (!localUser && !options.skipUserProvisioning) {
-        if (rejectIfDeletionPending(user.id)) {
-          return;
-        }
-
         const existingEmailUser = await prisma.user.findUnique({
           where: { email },
         });
-
-        if (rejectIfDeletionPending(user.id)) {
-          return;
-        }
 
         if (existingEmailUser) {
           if (

@@ -596,103 +596,70 @@ describe('Supabase Authentication & Account Management', () => {
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
 
-    it('blocks normal authentication from recreating local user data after partial deletion while allowing deletion retry', async () => {
-      const partialUser = {
-        id: 'local-partial-user',
-        supabaseUserId: 'supabase-partial-user',
-        email: 'partial@example.com',
-        name: 'Partial User',
+    it('successfully retries deletion even if normal auth recreated an empty local account after partial failure', async () => {
+      const originalUser = {
+        id: 'local-user-retry-empty',
+        supabaseUserId: 'supabase-user-retry-empty',
+        email: 'retry-empty@example.com',
+        name: 'Retry Empty',
+      };
+      const recreatedEmptyUser = {
+        id: 'local-user-recreated',
+        supabaseUserId: 'supabase-user-retry-empty',
+        email: 'retry-empty@example.com',
+        name: 'Retry Empty',
       };
 
       __getUserMock.mockResolvedValue({
         data: {
           user: {
-            id: partialUser.supabaseUserId,
-            email: partialUser.email,
+            id: originalUser.supabaseUserId,
+            email: originalUser.email,
             email_confirmed_at: '2026-11-17T00:00:00Z',
+            user_metadata: { full_name: originalUser.name },
           },
         },
         error: null,
       });
 
-      // Step 1: Local DB commits deletion, Supabase deletion fails
-      (prisma.user.findUnique as any).mockResolvedValueOnce(partialUser);
+      // Attempt 1: local DB commits, Supabase deletion fails
+      (prisma.user.findUnique as any).mockResolvedValueOnce(originalUser);
       __deleteUserMock.mockResolvedValueOnce({
         data: null,
         error: new Error('Supabase temporarily unavailable'),
       });
 
-      const deleteAttempt1 = await request(app)
+      const firstDelete = await request(app)
         .delete('/api/auth/account')
-        .set('Authorization', 'Bearer partial-token');
+        .set('Authorization', 'Bearer retry-empty-token');
+      expect(firstDelete.status).toBe(500);
 
-      expect(deleteAttempt1.status).toBe(500);
-
-      // Step 2: A normal authenticated request arrives while local row is deleted
-      (prisma.user.findUnique as any).mockResolvedValueOnce(null);
-
-      const concurrentMe = await request(app)
-        .get('/api/auth/me')
-        .set('Authorization', 'Bearer partial-token');
-
-      expect(concurrentMe.status).toBe(401);
-      expect(prisma.user.create).not.toHaveBeenCalled();
-      expect(prisma.user.update).not.toHaveBeenCalled();
-
-      // Step 3: Retry DELETE /api/auth/account still succeeds cleanly
-      (prisma.user.findUnique as any).mockResolvedValueOnce(null);
-      tx.user.deleteMany.mockResolvedValueOnce({ count: 0 });
-      __deleteUserMock.mockResolvedValueOnce({ data: {}, error: null });
-
-      const deleteRetry = await request(app)
-        .delete('/api/auth/account')
-        .set('Authorization', 'Bearer partial-token');
-
-      expect(deleteRetry.status).toBe(204);
-      expect(prisma.user.create).not.toHaveBeenCalled();
-      expect(prisma.user.update).not.toHaveBeenCalled();
-    });
-
-    it('clears the pending deletion guard if the database transaction fails so normal auth continues working', async () => {
-      const rollbackUser = {
-        id: 'local-rollback-user',
-        supabaseUserId: 'supabase-rollback-user',
-        email: 'rollback@example.com',
-        name: 'Rollback User',
-      };
-
-      __getUserMock.mockResolvedValue({
-        data: {
-          user: {
-            id: rollbackUser.supabaseUserId,
-            email: rollbackUser.email,
-            email_confirmed_at: '2026-11-17T00:00:00Z',
-          },
-        },
-        error: null,
-      });
-
-      (prisma.user.findUnique as any).mockResolvedValueOnce(rollbackUser);
-      (prisma.$transaction as any).mockRejectedValueOnce(new Error('DB connection error'));
-
-      const failedDelete = await request(app)
-        .delete('/api/auth/account')
-        .set('Authorization', 'Bearer rollback-token');
-
-      expect(failedDelete.status).toBe(500);
-      expect(__deleteUserMock).not.toHaveBeenCalled();
-
-      // Subsequent normal request succeeds because local transaction rolled back
+      // Subsequent normal request creates an empty local account
       (prisma.user.findUnique as any)
-        .mockResolvedValueOnce(rollbackUser)
-        .mockResolvedValueOnce(rollbackUser);
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(recreatedEmptyUser);
+      (prisma.user.create as any).mockResolvedValueOnce(recreatedEmptyUser);
 
       const meRes = await request(app)
         .get('/api/auth/me')
-        .set('Authorization', 'Bearer rollback-token');
-
+        .set('Authorization', 'Bearer retry-empty-token');
       expect(meRes.status).toBe(200);
-      expect(meRes.body.data.id).toBe('local-rollback-user');
+      expect(prisma.user.create).toHaveBeenCalledTimes(1);
+
+      // Attempt 2: retrying deletion removes the recreated local row and deletes Supabase user
+      (prisma.user.findUnique as any).mockResolvedValueOnce(recreatedEmptyUser);
+      tx.user.deleteMany.mockResolvedValueOnce({ count: 1 });
+      __deleteUserMock.mockResolvedValueOnce({ data: {}, error: null });
+
+      const retryDelete = await request(app)
+        .delete('/api/auth/account')
+        .set('Authorization', 'Bearer retry-empty-token');
+      expect(retryDelete.status).toBe(204);
+      expect(tx.user.deleteMany).toHaveBeenLastCalledWith({
+        where: { id: 'local-user-recreated' },
+      });
+      expect(__deleteUserMock).toHaveBeenLastCalledWith('supabase-user-retry-empty');
     });
   });
 });
