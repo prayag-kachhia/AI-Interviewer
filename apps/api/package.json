@@ -15,6 +15,7 @@
     "worker": "bun src/worker.ts",
     "bench": "bun scripts/bench.ts",
     "latency": "bun scripts/latency.ts",
+    "perf": "bun scripts/performance.ts",
     "quality:export": "bun scripts/export-review.ts"
   },
   "keywords": [],
