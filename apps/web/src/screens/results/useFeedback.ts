@@ -1,8 +1,7 @@
-
 // useFeedback.ts
 import { useEffect, useState } from "react";
-import type { Feedback, Turn } from "@interview/contracts";
-import { getFeedback, getSessions, getTurns } from "../../lib/api";
+import type { Feedback } from "@interview/contracts";
+import { getFeedback, getSessions } from "../../lib/api";
 import type { HistorySession } from "../../types";
 
 const POLL_INTERVAL_MS = 3000;
@@ -53,64 +52,6 @@ export function useFeedback(sessionId: string | undefined, reloadKey = 0) {
   }, [sessionId, reloadKey]);
 
   return { feedback, error, isLongWait };
-}
-
-export interface UseTurnsResult {
-  turns: Turn[];
-  isLoading: boolean;
-  isError: boolean;
-  error: string | null;
-  status: "loading" | "success" | "error";
-}
-
-export function useTurns(sessionId: string | undefined): UseTurnsResult {
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(Boolean(sessionId));
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadTurns(id: string) {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const response = await getTurns(id);
-        if (cancelled) return;
-        if (response && response.success === false) {
-          throw new Error(response.message || "Unable to load transcript. Please try again.");
-        }
-        const data = response?.data ?? [];
-        const sorted = [...data].sort((a, b) => a.turnIndex - b.turnIndex);
-        setTurns(sorted);
-        setError(null);
-        setIsLoading(false);
-      } catch {
-        if (!cancelled) {
-          setError("Unable to load transcript. Please try again.");
-          setIsLoading(false);
-        }
-      }
-    }
-
-    if (sessionId) {
-      loadTurns(sessionId);
-    } else {
-      setIsLoading(false);
-      setTurns([]);
-      setError(null);
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId]);
-
-  const isError = error !== null;
-  const status = isLoading ? "loading" : isError ? "error" : "success";
-
-  return { turns, isLoading, isError, error, status };
 }
 
 export interface UseSessionsHistoryResult {

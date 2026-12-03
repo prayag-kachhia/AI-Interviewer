@@ -11,7 +11,6 @@ import {
   getFeedback,
   getSession,
   getSessions,
-  getTurns,
   retryFeedback,
   updateSessionKeep,
 } from "../../lib/api";
@@ -24,7 +23,6 @@ vi.mock("../../lib/api", () => ({
     data: { keep: false, turns: [] },
   }),
   getSessions: vi.fn().mockResolvedValue({ success: true, data: [] }),
-  getTurns: vi.fn().mockResolvedValue({ success: true, data: [] }),
   retryFeedback: vi.fn(),
   deleteSession: vi.fn(),
   updateSessionKeep: vi.fn(),
@@ -49,7 +47,6 @@ afterEach(() => {
   vi.mocked(getFeedback).mockReset();
   vi.mocked(getSession).mockReset().mockResolvedValue({ success: true, data: { keep: false, turns: [] } as any });
   vi.mocked(getSessions).mockReset().mockResolvedValue({ success: true, data: [] });
-  vi.mocked(getTurns).mockReset().mockResolvedValue({ success: true, data: [] });
   vi.mocked(retryFeedback).mockReset();
   vi.mocked(deleteSession).mockReset();
   vi.mocked(updateSessionKeep).mockReset();
