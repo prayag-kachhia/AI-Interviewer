@@ -33,6 +33,9 @@ interface CategoryTrendsSectionProps {
   categoryTrends: CategoryTrendItem[];
 }
 
+const TREND_BADGE_BASE =
+  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs";
+
 export const renderTrendBadge = (trend: CategoryTrendItem["trend"], slug: string) => {
   switch (trend) {
     case "improving":
@@ -40,9 +43,9 @@ export const renderTrendBadge = (trend: CategoryTrendItem["trend"], slug: string
         <span
           data-testid={`trend-badge-improving-${slug}`}
           aria-label="Trend: Improving"
-          className="inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success"
+          className={`${TREND_BADGE_BASE} border-success/30 bg-success/10 font-semibold text-success`}
         >
-          <TrendingUp className="size-3.5" aria-hidden="true" />
+          <TrendingUp className="size-3.5 shrink-0" aria-hidden="true" />
           <span>Improving</span>
         </span>
       );
@@ -51,9 +54,9 @@ export const renderTrendBadge = (trend: CategoryTrendItem["trend"], slug: string
         <span
           data-testid={`trend-badge-declining-${slug}`}
           aria-label="Trend: Declining"
-          className="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 text-xs font-semibold text-destructive"
+          className={`${TREND_BADGE_BASE} border-destructive/30 bg-destructive/10 font-semibold text-destructive`}
         >
-          <TrendingDown className="size-3.5" aria-hidden="true" />
+          <TrendingDown className="size-3.5 shrink-0" aria-hidden="true" />
           <span>Declining</span>
         </span>
       );
@@ -62,9 +65,9 @@ export const renderTrendBadge = (trend: CategoryTrendItem["trend"], slug: string
         <span
           data-testid={`trend-badge-stable-${slug}`}
           aria-label="Trend: Stable"
-          className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-0.5 text-xs font-semibold text-muted-foreground"
+          className={`${TREND_BADGE_BASE} border-border bg-secondary font-semibold text-muted-foreground`}
         >
-          <Minus className="size-3.5" aria-hidden="true" />
+          <Minus className="size-3.5 shrink-0" aria-hidden="true" />
           <span>Stable</span>
         </span>
       );
@@ -73,11 +76,11 @@ export const renderTrendBadge = (trend: CategoryTrendItem["trend"], slug: string
       return (
         <span
           data-testid={`trend-badge-insufficient-${slug}`}
-          aria-label="Trend: Insufficient data"
-          className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
+          aria-label="Trend: Not enough data"
+          className={`${TREND_BADGE_BASE} border-border bg-muted/50 font-medium text-muted-foreground`}
         >
-          <HelpCircle className="size-3.5" aria-hidden="true" />
-          <span>Insufficient data</span>
+          <HelpCircle className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>Not enough data</span>
         </span>
       );
   }
@@ -130,9 +133,13 @@ export const CategoryTrendsSection: React.FC<CategoryTrendsSectionProps> = ({
                   className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-5 [box-shadow:var(--shadow-card)]"
                 >
                   <div>
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <Badge variant="secondary" className="font-semibold">
-                        {cat.roleLabel}
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <Badge
+                        variant="secondary"
+                        title={cat.roleLabel}
+                        className="max-w-full shrink font-semibold"
+                      >
+                        <span className="truncate">{cat.roleLabel}</span>
                       </Badge>
                       {renderTrendBadge(cat.trend, slug)}
                     </div>

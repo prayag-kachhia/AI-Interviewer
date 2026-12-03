@@ -1,5 +1,5 @@
 /**
- * A stand-in for the Gemini API, used only by the end-to-end test (P-14).
+ * A stand-in for the Gemini API, used only by the end-to-end tests.
  *
  * The API reaches it because the test starts the server with GOOGLE_GEMINI_BASE_URL pointing
  * here: the @google/genai SDK reads that variable, so no production code knows about this fake.
@@ -70,6 +70,10 @@ function collectText(node: unknown): string[] {
 
 let questionNumber = 0;
 
+export function resetFakeGemini(): void {
+  questionNumber = 0;
+}
+
 export function fakeReply(body: Json): string {
   const prompt = collectText(body.contents).join('\n');
   const config = (body.generationConfig ?? {}) as Json;
@@ -128,7 +132,13 @@ export function startFakeGemini(port = Number(process.env.FAKE_GEMINI_PORT ?? 41
     req.on('data', (chunk) => (raw += chunk));
     req.on('end', () => {
       res.setHeader('Content-Type', 'application/json');
-      if (req.method !== 'POST' || !(req.url ?? '').split('?')[0].endsWith(':generateContent')) {
+      const path = (req.url ?? '').split('?')[0];
+      if (req.method === 'POST' && path === '/__reset') {
+        resetFakeGemini();
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (req.method !== 'POST' || !path.endsWith(':generateContent')) {
         res.statusCode = 404;
         res.end('{"error":{"code":404,"message":"not faked"}}');
         return;

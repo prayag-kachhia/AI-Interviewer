@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 
 // Local test-only error class matching the shape expected by job-queue.service
@@ -314,6 +314,134 @@ describe.skipIf(!TEST_DATABASE_URL)('FB2 — jobs table and worker (needs TEST_D
     expect(finalRow.lastError).toContain('Rate limited at max');
   });
 
+  it('given a timeout error, schedules delayed retries via availableAt (30s then 60s), prevents early claim, and fails at MAX_ATTEMPTS', async () => {
+    const type = `test.${runId}.timeout.backoff`;
+    const job = await queue.enqueueJob({ type });
+
+    // Attempt 1 -> 30s delay
+    const beforeAttempt1 = Date.now();
+    const res1 = await queue.processNextJob(
+      'worker-to-1',
+      async () => {
+        throw new Error('Evaluation timed out after 60000 ms');
+      },
+      type
+    );
+    expect(res1).toBeNull();
+
+    const row1 = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(row1.status).toBe('pending');
+    expect(row1.attempts).toBe(1);
+    const diff1Sec = (row1.availableAt.getTime() - beforeAttempt1) / 1000;
+    expect(diff1Sec).toBeGreaterThanOrEqual(28);
+    expect(diff1Sec).toBeLessThanOrEqual(35);
+
+    // Cannot be claimed before availableAt
+    expect(await queue.claimNextJob('worker-to-early', type)).toBeNull();
+
+    // Fast-forward to Attempt 2 -> 60s delay
+    await prisma.job.update({
+      where: { id: job.id },
+      data: { availableAt: new Date(Date.now() - 1000) },
+    });
+
+    const beforeAttempt2 = Date.now();
+    const res2 = await queue.processNextJob(
+      'worker-to-2',
+      async () => {
+        throw new Error('Evaluation timed out after 60000 ms');
+      },
+      type
+    );
+    expect(res2).toBeNull();
+
+    const row2 = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(row2.status).toBe('pending');
+    expect(row2.attempts).toBe(2);
+    const diff2Sec = (row2.availableAt.getTime() - beforeAttempt2) / 1000;
+    expect(diff2Sec).toBeGreaterThanOrEqual(58);
+    expect(diff2Sec).toBeLessThanOrEqual(65);
+    expect(await queue.claimNextJob('worker-to-early-2', type)).toBeNull();
+
+    // Fast-forward to Attempt 3 (MAX_ATTEMPTS) -> fails immediately
+    await prisma.job.update({
+      where: { id: job.id },
+      data: { availableAt: new Date(Date.now() - 1000) },
+    });
+
+    await expect(
+      queue.processNextJob(
+        'worker-to-3',
+        async () => {
+          throw new Error('Evaluation timed out after 60000 ms');
+        },
+        type
+      )
+    ).rejects.toThrow('Evaluation timed out after 60000 ms');
+
+    const finalRow = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(finalRow.status).toBe('failed');
+    expect(finalRow.attempts).toBe(queue.MAX_ATTEMPTS);
+  });
+
+  it('given a transient 5xx error, schedules delayed retry via availableAt rather than immediate requeue', async () => {
+    const type = `test.${runId}.5xx.backoff`;
+    const job = await queue.enqueueJob({ type });
+
+    const before = Date.now();
+    const res = await queue.processNextJob(
+      'worker-5xx',
+      async () => {
+        throw Object.assign(new Error('503 Service Unavailable'), { status: 503 });
+      },
+      type
+    );
+    expect(res).toBeNull();
+
+    const row = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(row.status).toBe('pending');
+    expect(row.attempts).toBe(1);
+    const diffSec = (row.availableAt.getTime() - before) / 1000;
+    expect(diffSec).toBeGreaterThanOrEqual(28);
+    expect(diffSec).toBeLessThanOrEqual(35);
+    expect(await queue.claimNextJob('worker-5xx-early', type)).toBeNull();
+
+    await queue.completeJob(job.id);
+  });
+
+  it('given a monthly spending-cap 429 error, fails immediately without scheduling a retry', async () => {
+    const type = `test.${runId}.spending-cap`;
+    const job = await queue.enqueueJob({ type });
+
+    await expect(
+      queue.processNextJob(
+        'worker-cap',
+        async () => {
+          throw Object.assign(
+            new Error(
+              JSON.stringify({
+                error: {
+                  code: 429,
+                  message: 'Your project has exceeded its monthly spending cap. Please go to AI Studio to manage your billing.',
+                  status: 'RESOURCE_EXHAUSTED',
+                },
+              })
+            ),
+            { status: 429 }
+          );
+        },
+        type
+      )
+    ).rejects.toThrow(/monthly spending cap/i);
+
+    const row = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(row.status).toBe('failed');
+    expect(row.attempts).toBe(1);
+    expect(row.lockedBy).toBeNull();
+    expect(row.lastError).toMatch(/monthly spending cap exceeded/i);
+    expect(await queue.claimNextJob('worker-cap-next', type)).toBeNull();
+  });
+
   it('saving feedback twice for a session keeps one row', async () => {
     await feedback.saveFeedback({ sessionId, status: 'pending' });
     await feedback.saveFeedback({ sessionId, status: 'ready', summary: 'Clear answers.' });
@@ -362,5 +490,351 @@ describe.skipIf(!TEST_DATABASE_URL)('FB2 — jobs table and worker (needs TEST_D
 
     expect(firstDayJobs).toBe(1);
     expect(nextDayJobs).toBe(1);
+  });
+});
+
+describe('NFR-04 — job queue retry backoff and monthly spending-cap unit tests', () => {
+  let queue: typeof import('../services/job-queue.service');
+  const mockTransaction = vi.fn();
+  const mockJobUpdate = vi.fn();
+
+  const BASE_TIME = new Date('2026-12-03T10:00:00.000Z');
+  const makeClaimedJob = (attempts: number) => ({
+    id: 'job-nfr04-1',
+    type: 'session.ended',
+    sessionId: 'sess-nfr04-1',
+    payload: {},
+    status: 'processing',
+    attempts,
+    availableAt: BASE_TIME,
+    lockedBy: 'worker-1',
+    lockedAt: BASE_TIME,
+    lastError: null,
+    createdAt: BASE_TIME,
+    updatedAt: BASE_TIME,
+  });
+
+  beforeAll(async () => {
+    vi.resetModules();
+    vi.doMock('../db', () => ({
+      default: {
+        $transaction: mockTransaction,
+        job: {
+          update: mockJobUpdate,
+        },
+      },
+    }));
+    queue = await import('../services/job-queue.service');
+  });
+
+  afterAll(() => {
+    vi.useRealTimers();
+    vi.doUnmock('../db');
+    vi.resetModules();
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function mockClaimedAttempt(attempts: number) {
+    mockTransaction.mockImplementationOnce(async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $executeRaw: vi.fn(),
+        $queryRaw: vi.fn().mockResolvedValueOnce([makeClaimedJob(attempts)]),
+      })
+    );
+    mockJobUpdate.mockResolvedValueOnce({});
+  }
+
+  describe('calculateTransientRetryAt backoff schedule', () => {
+    it('returns +30s on first retry, +60s on second retry, +120s on third retry, and caps at 300s', () => {
+      expect(queue.calculateTransientRetryAt(1, BASE_TIME).getTime()).toBe(BASE_TIME.getTime() + 30_000);
+      expect(queue.calculateTransientRetryAt(2, BASE_TIME).getTime()).toBe(BASE_TIME.getTime() + 60_000);
+      expect(queue.calculateTransientRetryAt(3, BASE_TIME).getTime()).toBe(BASE_TIME.getTime() + 120_000);
+      expect(queue.calculateTransientRetryAt(4, BASE_TIME).getTime()).toBe(BASE_TIME.getTime() + 240_000);
+      expect(queue.calculateTransientRetryAt(5, BASE_TIME).getTime()).toBe(BASE_TIME.getTime() + 300_000);
+      expect(queue.calculateTransientRetryAt(8, BASE_TIME).getTime()).toBe(BASE_TIME.getTime() + 300_000);
+    });
+  });
+
+  describe('delayed retries for timeout, 5xx, and other transient errors', () => {
+    it('timeout error schedules first retry via availableAt with a 30-second delay', async () => {
+      mockClaimedAttempt(1);
+
+      const res = await queue.processNextJob('worker-test', async () => {
+        throw new Error('Evaluation timed out after 60000 ms');
+      });
+
+      expect(res).toBeNull();
+      expect(mockJobUpdate).toHaveBeenCalledWith({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'pending',
+          lastError: 'Evaluation timed out after 60000 ms',
+          availableAt: new Date(BASE_TIME.getTime() + 30_000),
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+    });
+
+    it('second transient retry uses a 60-second delay', async () => {
+      mockClaimedAttempt(2);
+
+      const res = await queue.processNextJob('worker-test', async () => {
+        throw new Error('Evaluation timed out after 60000 ms');
+      });
+
+      expect(res).toBeNull();
+      expect(mockJobUpdate).toHaveBeenCalledWith({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'pending',
+          lastError: 'Evaluation timed out after 60000 ms',
+          availableAt: new Date(BASE_TIME.getTime() + 60_000),
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+    });
+
+    it('transient 5xx error is delayed via availableAt rather than immediately requeued', async () => {
+      mockClaimedAttempt(1);
+      const serverErr = Object.assign(new Error('503 Service Unavailable'), { status: 503 });
+
+      const res1 = await queue.processNextJob('worker-test', async () => {
+        throw serverErr;
+      });
+      expect(res1).toBeNull();
+      expect(mockJobUpdate).toHaveBeenLastCalledWith({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'pending',
+          lastError: '503 Service Unavailable',
+          availableAt: new Date(BASE_TIME.getTime() + 30_000),
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+
+      mockClaimedAttempt(2);
+      const gatewayErr = { statusCode: 502, message: 'Bad Gateway' };
+      const res2 = await queue.processNextJob('worker-test', async () => {
+        throw gatewayErr;
+      });
+      expect(res2).toBeNull();
+      expect(mockJobUpdate).toHaveBeenLastCalledWith({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'pending',
+          lastError: 'Bad Gateway',
+          availableAt: new Date(BASE_TIME.getTime() + 60_000),
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+    });
+
+    it('other eligible non-rate-limit transient errors (abort / network reset / DEADLINE_EXCEEDED) use the same backoff', async () => {
+      mockClaimedAttempt(1);
+      const res = await queue.processNextJob('worker-test', async () => {
+        throw new Error('ECONNRESET: socket hang up');
+      });
+
+      expect(res).toBeNull();
+      expect(mockJobUpdate).toHaveBeenCalledWith({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'pending',
+          lastError: 'ECONNRESET: socket hang up',
+          availableAt: new Date(BASE_TIME.getTime() + 30_000),
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+    });
+
+    it('preserves MAX_ATTEMPTS limit of 3 by failing on attempt 3 instead of scheduling a 4th attempt', async () => {
+      mockClaimedAttempt(queue.MAX_ATTEMPTS);
+
+      await expect(
+        queue.processNextJob('worker-test', async () => {
+          throw new Error('504 Gateway Timeout');
+        })
+      ).rejects.toThrow('504 Gateway Timeout');
+
+      expect(mockJobUpdate).toHaveBeenCalledTimes(1);
+      expect(mockJobUpdate).toHaveBeenCalledWith({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'failed',
+          lastError: '504 Gateway Timeout',
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+    });
+  });
+
+  describe('monthly spending-cap 429 detection and immediate failure', () => {
+    it('detects Gemini API JSON 429 monthly spending-cap errors and excludes them from transient/rate-limit retry', () => {
+      const geminiApiError = Object.assign(
+        new Error(
+          JSON.stringify({
+            error: {
+              code: 429,
+              message: 'Your project has exceeded its monthly spending cap. Please go to AI Studio to manage your billing.',
+              status: 'RESOURCE_EXHAUSTED',
+            },
+          })
+        ),
+        { name: 'ApiError', status: 429 }
+      );
+
+      expect(queue.isMonthlySpendingCapError(geminiApiError)).toBe(true);
+      expect(queue.isTransientError(geminiApiError)).toBe(false);
+      expect(queue.isRateLimitError(geminiApiError)).toBe(false);
+
+      const spendCapCodeErr = {
+        status: 429,
+        error: {
+          code: 429,
+          status: 'RESOURCE_EXHAUSTED',
+          details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'SPEND_CAP_EXCEEDED' }],
+        },
+      };
+      expect(queue.isMonthlySpendingCapError(spendCapCodeErr)).toBe(true);
+      expect(queue.isTransientError(spendCapCodeErr)).toBe(false);
+      expect(queue.isRateLimitError(spendCapCodeErr)).toBe(false);
+    });
+
+    it('fails immediately on attempt 1 without scheduling a retry when monthly spending cap is exceeded', async () => {
+      mockClaimedAttempt(1);
+      const spendingCapError = Object.assign(
+        new Error(
+          JSON.stringify({
+            error: {
+              code: 429,
+              message: 'Your billing account has exceeded its monthly spending cap.',
+              status: 'RESOURCE_EXHAUSTED',
+            },
+          })
+        ),
+        { name: 'ApiError', status: 429 }
+      );
+
+      await expect(
+        queue.processNextJob('worker-test', async () => {
+          throw spendingCapError;
+        })
+      ).rejects.toThrow(/monthly spending cap/i);
+
+      expect(mockJobUpdate).toHaveBeenCalledTimes(1);
+      const updateCall = mockJobUpdate.mock.calls[0]?.[0];
+      expect(updateCall).toEqual({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'failed',
+          lastError: 'Monthly spending cap exceeded: Your billing account has exceeded its monthly spending cap.',
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+      expect(updateCall.data.availableAt).toBeUndefined();
+    });
+
+    it('fails immediately with a clear message when spending-cap error uses SPEND_CAP_EXCEEDED code without human text', async () => {
+      mockClaimedAttempt(1);
+      const capCodeErr = {
+        status: 429,
+        error: {
+          code: 429,
+          status: 'RESOURCE_EXHAUSTED',
+          details: [{ reason: 'SPEND_CAP_EXCEEDED' }],
+        },
+      };
+
+      await expect(
+        queue.processNextJob('worker-test', async () => {
+          throw capCodeErr;
+        })
+      ).rejects.toBe(capCodeErr);
+
+      expect(mockJobUpdate).toHaveBeenCalledWith({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'failed',
+          lastError: 'Monthly spending cap exceeded: SPEND_CAP_EXCEEDED',
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+    });
+
+    it('does not misclassify ordinary 429 rate-limit errors as spending-cap errors and keeps existing backoff behavior', async () => {
+      const ordinaryGemini429 = Object.assign(
+        new Error(
+          JSON.stringify({
+            error: {
+              code: 429,
+              message: 'You exceeded your current quota, please check your plan and billing details.',
+              status: 'RESOURCE_EXHAUSTED',
+              details: [{ retryDelay: '15s' }],
+            },
+          })
+        ),
+        { name: 'ApiError', status: 429 }
+      );
+      const ordinaryRateLimitErr = new GitHubRateLimitError('GitHub API rate limit exceeded');
+      const futureResetAt = new Date(BASE_TIME.getTime() + 90_000);
+      const rateLimitWithReset = new GitHubRateLimitError('GitHub API rate limit exceeded', futureResetAt);
+
+      expect(queue.isMonthlySpendingCapError(ordinaryGemini429)).toBe(false);
+      expect(queue.isTransientError(ordinaryGemini429)).toBe(true);
+      expect(queue.isRateLimitError(ordinaryGemini429)).toBe(true);
+
+      expect(queue.isMonthlySpendingCapError(ordinaryRateLimitErr)).toBe(false);
+      expect(queue.isTransientError(ordinaryRateLimitErr)).toBe(true);
+      expect(queue.isRateLimitError(ordinaryRateLimitErr)).toBe(true);
+
+      mockClaimedAttempt(1);
+      const res1 = await queue.processNextJob('worker-test', async () => {
+        throw ordinaryGemini429;
+      });
+      expect(res1).toBeNull();
+      expect(mockJobUpdate).toHaveBeenLastCalledWith({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'pending',
+          lastError: ordinaryGemini429.message,
+          availableAt: new Date(BASE_TIME.getTime() + 30_000),
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+
+      mockClaimedAttempt(1);
+      const res2 = await queue.processNextJob('worker-test', async () => {
+        throw rateLimitWithReset;
+      });
+      expect(res2).toBeNull();
+      expect(mockJobUpdate).toHaveBeenLastCalledWith({
+        where: { id: 'job-nfr04-1' },
+        data: {
+          status: 'pending',
+          lastError: 'GitHub API rate limit exceeded',
+          availableAt: futureResetAt,
+          lockedBy: null,
+          lockedAt: null,
+        },
+      });
+    });
   });
 });

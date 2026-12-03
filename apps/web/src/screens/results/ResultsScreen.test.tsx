@@ -5,11 +5,11 @@ import { axe } from "vitest-axe";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { ResultsScreen } from "./ResultsScreen";
+import { RadarAngleTick } from "./RubricRadarChart";
 import {
   deleteSession,
   getFeedback,
   getSession,
-  getTurns,
   retryFeedback,
   updateSessionKeep,
 } from "../../lib/api";
@@ -19,10 +19,9 @@ vi.mock("../../lib/api", () => ({
   getFeedback: vi.fn(),
   getSession: vi.fn().mockResolvedValue({
     success: true,
-    data: { keep: false },
+    data: { keep: false, turns: [] },
   }),
   retryFeedback: vi.fn(),
-  getTurns: vi.fn().mockResolvedValue({ success: true, data: [] }),
   deleteSession: vi.fn(),
   updateSessionKeep: vi.fn(),
 }));
@@ -34,6 +33,7 @@ function renderResults() {
       <Routes>
         <Route path="/interview/:sessionId/feedback" element={<ResultsScreen />} />
         <Route path="/history" element={<p>History page</p>} />
+        <Route path="/new-interview" element={<p>New interview page</p>} />
       </Routes>
     </MemoryRouter>
   );
@@ -43,7 +43,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.mocked(getFeedback).mockReset();
-  vi.mocked(getSession).mockReset().mockResolvedValue({ success: true, data: { keep: false } as any });
+  vi.mocked(getSession).mockReset().mockResolvedValue({ success: true, data: { keep: false, turns: [] } as any });
   vi.mocked(retryFeedback).mockReset();
   vi.mocked(deleteSession).mockReset();
   vi.mocked(updateSessionKeep).mockReset();
@@ -171,6 +171,35 @@ test("given feedback failed, when I press Try again, then it goes back to prepar
   expect(await screen.findByText("Ready after retry.")).toBeInTheDocument();
 });
 
+test("given feedback failed, when Try again returns 429, then the server rate-limit message is shown", async () => {
+  const { AxiosError } = await import("axios");
+  vi.mocked(getFeedback).mockResolvedValue({ sessionId: "s1", status: "failed" });
+  const rateLimitErr = new AxiosError(
+    "Request failed with status code 429",
+    "ERR_BAD_REQUEST",
+    undefined,
+    undefined,
+    {
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: {},
+      config: {} as any,
+      data: {
+        success: false,
+        message: "Too many feedback retry requests. Please wait before trying again.",
+      },
+    }
+  );
+  vi.mocked(retryFeedback).mockRejectedValueOnce(rateLimitErr);
+
+  renderResults();
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  expect(
+    await screen.findByText("Too many feedback retry requests. Please wait before trying again.")
+  ).toBeInTheDocument();
+});
+
 test("given feedback failed, then the screen says so", async () => {
   vi.mocked(getFeedback).mockResolvedValue({
     sessionId: "s1",
@@ -180,6 +209,23 @@ test("given feedback failed, then the screen says so", async () => {
   renderResults();
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(screen.getByText("We couldn't generate feedback for this session.")).toBeInTheDocument();
+});
+
+test("given feedback failed due to no candidate answers, shows empty answers guidance with Start a new interview instead of Try again (FX-3)", async () => {
+  vi.mocked(getFeedback).mockResolvedValue({
+    sessionId: "s1",
+    status: "failed",
+    error: "no_answers",
+  });
+
+  renderResults();
+
+  expect(await screen.findByText(/You didn't answer any questions/i)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Start a new interview" }));
+  expect(await screen.findByText("New interview page")).toBeInTheDocument();
+  expect(retryFeedback).not.toHaveBeenCalled();
 });
 
 test("given feedback is pending, then it polls again and shows it once ready, then stops", async () => {
@@ -240,15 +286,25 @@ test("given feedback is ready and turns exist, then transcript is rendered in co
     },
   ];
 
-  vi.mocked(getTurns).mockResolvedValue({
+  vi.mocked(getSession).mockResolvedValue({
     success: true,
-    data: mockTurns,
+    data: {
+      id: "s1",
+      userId: "u1",
+      role: "software-engineer",
+      status: "ENDED",
+      startedAt: "2026-11-17T10:00:00.000Z",
+      endedAt: "2026-11-17T10:03:00.000Z",
+      keep: false,
+      turns: mockTurns,
+    },
   });
 
   renderResults();
 
   // Wait for ready state
   expect(await screen.findByText("Solid interview.")).toBeInTheDocument();
+  expect(getSession).toHaveBeenCalledTimes(1);
 
   // Collapsible transcript heading
   expect(screen.getByText("Transcript")).toBeInTheDocument();
@@ -286,11 +342,6 @@ test("collapsible transcript section is open by default", async () => {
     scores: [],
   });
 
-  vi.mocked(getTurns).mockResolvedValue({
-    success: true,
-    data: [],
-  });
-
   renderResults();
 
   const summary = await screen.findByText("Transcript");
@@ -303,19 +354,28 @@ test("transcript is visible while feedback is pending", async () => {
     sessionId: "s1",
     status: "pending",
   });
-  vi.mocked(getTurns).mockResolvedValue({
+  vi.mocked(getSession).mockResolvedValue({
     success: true,
-    data: [
-      {
-        id: "turn-1",
-        sessionId: "s1",
-        speaker: "AI" as const,
-        text: "Welcome to the interview.",
-        timestampSec: 0,
-        turnIndex: 0,
-        createdAt: new Date().toISOString(),
-      },
-    ],
+    data: {
+      id: "s1",
+      userId: "u1",
+      role: "software-engineer",
+      status: "ENDED",
+      startedAt: "2026-11-17T10:00:00.000Z",
+      endedAt: "2026-11-17T10:05:00.000Z",
+      keep: false,
+      turns: [
+        {
+          id: "turn-1",
+          sessionId: "s1",
+          speaker: "AI" as const,
+          text: "Welcome to the interview.",
+          timestampSec: 0,
+          turnIndex: 0,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    },
   });
 
   renderResults();
@@ -331,19 +391,28 @@ test("transcript is visible while feedback has failed", async () => {
     sessionId: "s1",
     status: "failed",
   });
-  vi.mocked(getTurns).mockResolvedValue({
+  vi.mocked(getSession).mockResolvedValue({
     success: true,
-    data: [
-      {
-        id: "turn-1",
-        sessionId: "s1",
-        speaker: "AI" as const,
-        text: "Tell me about your background.",
-        timestampSec: 10,
-        turnIndex: 0,
-        createdAt: new Date().toISOString(),
-      },
-    ],
+    data: {
+      id: "s1",
+      userId: "u1",
+      role: "software-engineer",
+      status: "ENDED",
+      startedAt: "2026-11-17T10:00:00.000Z",
+      endedAt: "2026-11-17T10:05:00.000Z",
+      keep: false,
+      turns: [
+        {
+          id: "turn-1",
+          sessionId: "s1",
+          speaker: "AI" as const,
+          text: "Tell me about your background.",
+          timestampSec: 10,
+          turnIndex: 0,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    },
   });
 
   renderResults();
@@ -361,19 +430,28 @@ test("transcript is visible when feedback is ready", async () => {
     summary: "Detailed review completed.",
     scores: [{ category: "System Design", score: 5, comment: "Clear explanation.", strengths: [], improvements: [], quote: "" }],
   });
-  vi.mocked(getTurns).mockResolvedValue({
+  vi.mocked(getSession).mockResolvedValue({
     success: true,
-    data: [
-      {
-        id: "turn-1",
-        sessionId: "s1",
-        speaker: "CANDIDATE" as const,
-        text: "I partitioned the database horizontally.",
-        timestampSec: 42,
-        turnIndex: 0,
-        createdAt: new Date().toISOString(),
-      },
-    ],
+    data: {
+      id: "s1",
+      userId: "u1",
+      role: "software-engineer",
+      status: "ENDED",
+      startedAt: "2026-11-17T10:00:00.000Z",
+      endedAt: "2026-11-17T10:05:00.000Z",
+      keep: false,
+      turns: [
+        {
+          id: "turn-1",
+          sessionId: "s1",
+          speaker: "CANDIDATE" as const,
+          text: "I partitioned the database horizontally.",
+          timestampSec: 42,
+          turnIndex: 0,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    },
   });
 
   renderResults();
@@ -391,9 +469,18 @@ test("empty transcript message displayed only after a successful fetch returning
     summary: "Solid performance.",
     scores: [],
   });
-  vi.mocked(getTurns).mockResolvedValue({
+  vi.mocked(getSession).mockResolvedValue({
     success: true,
-    data: [],
+    data: {
+      id: "s1",
+      userId: "u1",
+      role: "software-engineer",
+      status: "ENDED",
+      startedAt: "2026-11-17T10:00:00.000Z",
+      endedAt: "2026-11-17T10:05:00.000Z",
+      keep: false,
+      turns: [],
+    },
   });
 
   renderResults();
@@ -411,7 +498,7 @@ test("fetch failure displays an error instead of the empty-transcript message", 
     summary: "Solid performance.",
     scores: [],
   });
-  vi.mocked(getTurns).mockRejectedValue(new Error("Network Error"));
+  vi.mocked(getSession).mockRejectedValue(new Error("Network Error"));
 
   renderResults();
 
@@ -428,11 +515,11 @@ test("while transcript is loading, displays a loading message", async () => {
     scores: [],
   });
 
-  let resolveTurns: (value: any) => void = () => { };
-  const turnsPromise = new Promise((resolve) => {
-    resolveTurns = resolve;
+  let resolveSession: (value: any) => void = () => {};
+  const sessionPromise = new Promise((resolve) => {
+    resolveSession = resolve;
   });
-  vi.mocked(getTurns).mockReturnValue(turnsPromise as any);
+  vi.mocked(getSession).mockReturnValue(sessionPromise as any);
 
   renderResults();
 
@@ -441,7 +528,7 @@ test("while transcript is loading, displays a loading message", async () => {
   expect(screen.queryByText("No transcript turns recorded.")).not.toBeInTheDocument();
 
   await act(async () => {
-    resolveTurns({ success: true, data: [] });
+    resolveSession({ success: true, data: { keep: false, turns: [] } });
   });
 
   expect(await screen.findByText("No transcript turns recorded.")).toBeInTheDocument();
@@ -626,6 +713,71 @@ test("displays accurate summary statistics for questions asked, answers given, a
       startedAt: "2026-11-17T10:00:00.000Z",
       endedAt: "2026-11-17T10:14:32.000Z",
       keep: false,
+      turns: [
+        {
+          id: "t1",
+          sessionId: "s1",
+          speaker: "AI",
+          text: "Welcome to your interview today! Let's get started.",
+          timestampSec: 2,
+          turnIndex: 1,
+          createdAt: "2026-11-17T10:00:02Z",
+        },
+        {
+          id: "t2",
+          sessionId: "s1",
+          speaker: "AI",
+          text: "How do hash tables resolve collisions?",
+          timestampSec: 5,
+          turnIndex: 2,
+          createdAt: "2026-11-17T10:00:05Z",
+        },
+        {
+          id: "t3",
+          sessionId: "s1",
+          speaker: "CANDIDATE",
+          text: "They use chaining or open addressing.",
+          timestampSec: 20,
+          turnIndex: 3,
+          createdAt: "2026-11-17T10:00:20Z",
+        },
+        {
+          id: "t4",
+          sessionId: "s1",
+          speaker: "AI",
+          text: "Take your time, let me know when you're ready.",
+          timestampSec: 30,
+          turnIndex: 4,
+          createdAt: "2026-11-17T10:00:30Z",
+        },
+        {
+          id: "t5",
+          sessionId: "s1",
+          speaker: "AI",
+          text: "Tell me about a time you optimized a slow query.",
+          timestampSec: 45,
+          turnIndex: 5,
+          createdAt: "2026-11-17T10:00:45Z",
+        },
+        {
+          id: "t6",
+          sessionId: "s1",
+          speaker: "CANDIDATE",
+          text: "I added an index on user_id.",
+          timestampSec: 75,
+          turnIndex: 6,
+          createdAt: "2026-11-17T10:01:15Z",
+        },
+        {
+          id: "t7",
+          sessionId: "s1",
+          speaker: "AI",
+          text: "That concludes our interview. Thank you!",
+          timestampSec: 90,
+          turnIndex: 7,
+          createdAt: "2026-11-17T10:01:30Z",
+        },
+      ],
     },
   });
 
@@ -634,75 +786,6 @@ test("displays accurate summary statistics for questions asked, answers given, a
     status: "ready",
     summary: "Solid interview.",
     scores: [],
-  });
-
-  vi.mocked(getTurns).mockResolvedValue({
-    success: true,
-    data: [
-      {
-        id: "t1",
-        sessionId: "s1",
-        speaker: "AI",
-        text: "Welcome to your interview today! Let's get started.",
-        timestampSec: 2,
-        turnIndex: 1,
-        createdAt: "2026-11-17T10:00:02Z",
-      },
-      {
-        id: "t2",
-        sessionId: "s1",
-        speaker: "AI",
-        text: "How do hash tables resolve collisions?",
-        timestampSec: 5,
-        turnIndex: 2,
-        createdAt: "2026-11-17T10:00:05Z",
-      },
-      {
-        id: "t3",
-        sessionId: "s1",
-        speaker: "CANDIDATE",
-        text: "They use chaining or open addressing.",
-        timestampSec: 20,
-        turnIndex: 3,
-        createdAt: "2026-11-17T10:00:20Z",
-      },
-      {
-        id: "t4",
-        sessionId: "s1",
-        speaker: "AI",
-        text: "Take your time, let me know when you're ready.",
-        timestampSec: 30,
-        turnIndex: 4,
-        createdAt: "2026-11-17T10:00:30Z",
-      },
-      {
-        id: "t5",
-        sessionId: "s1",
-        speaker: "AI",
-        text: "Tell me about a time you optimized a slow query.",
-        timestampSec: 45,
-        turnIndex: 5,
-        createdAt: "2026-11-17T10:00:45Z",
-      },
-      {
-        id: "t6",
-        sessionId: "s1",
-        speaker: "CANDIDATE",
-        text: "I added an index on user_id.",
-        timestampSec: 75,
-        turnIndex: 6,
-        createdAt: "2026-11-17T10:01:15Z",
-      },
-      {
-        id: "t7",
-        sessionId: "s1",
-        speaker: "AI",
-        text: "That concludes our interview. Thank you!",
-        timestampSec: 90,
-        turnIndex: 7,
-        createdAt: "2026-11-17T10:01:30Z",
-      },
-    ],
   });
 
   renderResults();
@@ -727,18 +810,11 @@ test("displays accurate summary statistics for questions asked, answers given, a
 });
 
 test("shows loading state in summary stats without displaying misleading zero values before transcript loads (RH-8)", async () => {
-  vi.mocked(getSession).mockResolvedValue({
-    success: true,
-    data: {
-      id: "s1",
-      userId: "u1",
-      role: "software-engineer",
-      status: "ENDED",
-      startedAt: "2026-11-17T10:00:00.000Z",
-      endedAt: "2026-11-17T10:10:00.000Z",
-      keep: false,
-    },
+  let resolveSession: (val: any) => void = () => {};
+  const sessionPromise = new Promise((resolve) => {
+    resolveSession = resolve;
   });
+  vi.mocked(getSession).mockReturnValue(sessionPromise as any);
 
   vi.mocked(getFeedback).mockResolvedValue({
     sessionId: "s1",
@@ -746,13 +822,6 @@ test("shows loading state in summary stats without displaying misleading zero va
     summary: "Solid interview.",
     scores: [],
   });
-
-  // Turns remain in pending loading state
-  let resolveTurns: (val: any) => void = () => {};
-  const turnsPromise = new Promise((resolve) => {
-    resolveTurns = resolve;
-  });
-  vi.mocked(getTurns).mockReturnValue(turnsPromise as any);
 
   renderResults();
 
@@ -763,9 +832,21 @@ test("shows loading state in summary stats without displaying misleading zero va
   const loadingElements = screen.getAllByText("Loading…");
   expect(loadingElements.length).toBeGreaterThanOrEqual(2);
 
-  // Now resolve turns with empty list
+  // Now resolve session with empty turns list
   await act(async () => {
-    resolveTurns({ success: true, data: [] });
+    resolveSession({
+      success: true,
+      data: {
+        id: "s1",
+        userId: "u1",
+        role: "software-engineer",
+        status: "ENDED",
+        startedAt: "2026-11-17T10:00:00.000Z",
+        endedAt: "2026-11-17T10:10:00.000Z",
+        keep: false,
+        turns: [],
+      },
+    });
   });
 
   // After loading completes with 0 turns, 0 is legitimately displayed
@@ -784,6 +865,7 @@ test("handles missing or invalid timestamps without inventing durations (RH-8)",
       startedAt: "2026-11-17T10:00:00.000Z",
       endedAt: null,
       keep: false,
+      turns: [],
     },
   });
 
@@ -793,8 +875,6 @@ test("handles missing or invalid timestamps without inventing durations (RH-8)",
     summary: "In progress.",
     scores: [],
   });
-
-  vi.mocked(getTurns).mockResolvedValue({ success: true, data: [] });
 
   renderResults();
 
@@ -823,6 +903,26 @@ test("triggers Markdown download with correct filename and cleans up object URL 
         company: "Google",
         focus: "Frontend",
         keep: false,
+        turns: [
+          {
+            id: "t1",
+            sessionId: "s1",
+            speaker: "AI",
+            text: "Can you explain React hooks?",
+            timestampSec: 10,
+            turnIndex: 1,
+            createdAt: "2026-11-17T10:00:10Z",
+          },
+          {
+            id: "t2",
+            sessionId: "s1",
+            speaker: "CANDIDATE",
+            text: "Hooks let you use state and other React features without writing a class.",
+            timestampSec: 30,
+            turnIndex: 2,
+            createdAt: "2026-11-17T10:00:30Z",
+          },
+        ],
       },
     });
 
@@ -838,30 +938,6 @@ test("triggers Markdown download with correct filename and cleans up object URL 
           strengths: ["Clear phrasing"],
           improvements: ["Pacing"],
           quote: "I prefer component modularity.",
-        },
-      ],
-    });
-
-    vi.mocked(getTurns).mockResolvedValue({
-      success: true,
-      data: [
-        {
-          id: "t1",
-          sessionId: "s1",
-          speaker: "AI",
-          text: "Can you explain React hooks?",
-          timestampSec: 10,
-          turnIndex: 1,
-          createdAt: "2026-11-17T10:00:10Z",
-        },
-        {
-          id: "t2",
-          sessionId: "s1",
-          speaker: "CANDIDATE",
-          text: "Hooks let you use state and other React features without writing a class.",
-          timestampSec: 30,
-          turnIndex: 2,
-          createdAt: "2026-11-17T10:00:30Z",
         },
       ],
     });
@@ -903,17 +979,13 @@ test("allows downloading Markdown report even when feedback is pending or failed
         startedAt: "2026-11-17T10:00:00.000Z",
         endedAt: "2026-11-17T10:10:00.000Z",
         keep: false,
+        turns: [],
       },
     });
 
     vi.mocked(getFeedback).mockResolvedValue({
       sessionId: "s1",
       status: "failed",
-    });
-
-    vi.mocked(getTurns).mockResolvedValue({
-      success: true,
-      data: [],
     });
 
     renderResults();
@@ -945,8 +1017,6 @@ test("disables Download Markdown button while session data is still loading (RH-
     scores: [],
   });
 
-  vi.mocked(getTurns).mockResolvedValue({ success: true, data: [] });
-
   renderResults();
 
   const downloadBtn = screen.getByRole("button", { name: "Download Markdown" });
@@ -963,6 +1033,7 @@ test("disables Download Markdown button while session data is still loading (RH-
         startedAt: "2026-11-17T10:00:00.000Z",
         endedAt: "2026-11-17T10:10:00.000Z",
         keep: false,
+        turns: [],
       },
     });
   });
@@ -987,6 +1058,7 @@ test("displays an error alert if downloading markdown fails (RH-8)", async () =>
         startedAt: "2026-11-17T10:00:00.000Z",
         endedAt: "2026-11-17T10:10:00.000Z",
         keep: false,
+        turns: [],
       },
     });
 
@@ -996,8 +1068,6 @@ test("displays an error alert if downloading markdown fails (RH-8)", async () =>
       summary: "Good job.",
       scores: [],
     });
-
-    vi.mocked(getTurns).mockResolvedValue({ success: true, data: [] });
 
     renderResults();
 
@@ -1024,6 +1094,7 @@ test("has no accessibility violations in ready feedback state", async () => {
       startedAt: "2026-11-17T10:00:00.000Z",
       endedAt: "2026-11-17T10:10:00.000Z",
       keep: false,
+      turns: [],
     },
   });
 
@@ -1038,10 +1109,21 @@ test("has no accessibility violations in ready feedback state", async () => {
     ],
   });
 
-  vi.mocked(getTurns).mockResolvedValue({ success: true, data: [] });
-
   const { container } = renderResults();
   await screen.findByText("Solid interview performance.");
+
+  expect(await axe(container)).toHaveNoViolations();
+});
+
+test("has no accessibility violations in no_answers state (FX-3)", async () => {
+  vi.mocked(getFeedback).mockResolvedValue({
+    sessionId: "s1",
+    status: "failed",
+    error: "no_answers",
+  });
+
+  const { container } = renderResults();
+  await screen.findByText(/You didn't answer any questions/i);
 
   expect(await axe(container)).toHaveNoViolations();
 });
@@ -1056,4 +1138,108 @@ test("has no accessibility violations in pending feedback state", async () => {
   await screen.findByRole("status");
 
   expect(await axe(container)).toHaveNoViolations();
+});
+
+test("RadarAngleTick keeps short labels on one line and splits unusually long single-word labels", () => {
+  const { container } = render(
+    <svg width={320} height={290}>
+      <RadarAngleTick
+        x={160}
+        y={80}
+        cx={160}
+        cy={160}
+        textAnchor="middle"
+        verticalAnchor="end"
+        payload={{ value: "Coding" }}
+      />
+      <RadarAngleTick
+        x={90}
+        y={210}
+        cx={160}
+        cy={160}
+        textAnchor="end"
+        verticalAnchor="middle"
+        payload={{ value: "MicroservicesArchitectureAndObservability" }}
+      />
+    </svg>
+  );
+
+  const ticks = container.querySelectorAll("text.recharts-polar-angle-axis-tick-value");
+  expect(ticks).toHaveLength(2);
+
+  const shortTspans = ticks[0].querySelectorAll("tspan");
+  expect(shortTspans).toHaveLength(1);
+  expect(shortTspans[0]).toHaveTextContent("Coding");
+
+  const longWordTspans = ticks[1].querySelectorAll("tspan");
+  expect(longWordTspans.length).toBeGreaterThan(2);
+  expect(Array.from(longWordTspans).map((t) => t.textContent).join("")).toBe(
+    "MicroservicesArchitectureAndObservability"
+  );
+  expect(ticks[1].querySelector("title")).toHaveTextContent(
+    "MicroservicesArchitectureAndObservability"
+  );
+});
+
+test("RadarAngleTick wraps long category labels into tspans and preserves full label in title", () => {
+  const { container } = render(
+    <svg width={320} height={290}>
+      <RadarAngleTick
+        x={92}
+        y={210}
+        cx={160}
+        cy={160}
+        textAnchor="end"
+        verticalAnchor="middle"
+        payload={{ value: "Technical Communication" }}
+      />
+      <RadarAngleTick
+        x={160}
+        y={80}
+        cx={160}
+        cy={160}
+        textAnchor="middle"
+        verticalAnchor="end"
+        payload={{ value: "Data Interpretation & Business Insights" }}
+      />
+    </svg>
+  );
+
+  const ticks = container.querySelectorAll("text.recharts-polar-angle-axis-tick-value");
+  expect(ticks).toHaveLength(2);
+
+  const sideTspans = ticks[0].querySelectorAll("tspan");
+  expect(sideTspans.length).toBeGreaterThan(1);
+  expect(ticks[0].querySelector("title")).toHaveTextContent("Technical Communication");
+
+  const topTspans = ticks[1].querySelectorAll("tspan");
+  expect(topTspans.length).toBeGreaterThan(1);
+  expect(ticks[1].querySelector("title")).toHaveTextContent("Data Interpretation & Business Insights");
+  // Top vertex tick stacks lines upward so the last line stays above the polygon.
+  expect(Number(topTspans[0].getAttribute("dy"))).toBeLessThan(0);
+});
+
+test("given long rubric category names, renders responsive radar chart and full accessible names", async () => {
+  vi.mocked(getFeedback).mockResolvedValue({
+    sessionId: "s1",
+    status: "ready",
+    summary: "Strong engineering fundamentals.",
+    scores: [
+      { category: "Problem Solving & Algorithms", score: 4, comment: "Good", strengths: [], improvements: [], quote: "" },
+      { category: "Software Design & Architecture", score: 4, comment: "Solid", strengths: [], improvements: [], quote: "" },
+      { category: "Technical Communication", score: 3, comment: "Clear", strengths: [], improvements: [], quote: "" },
+    ],
+  });
+
+  renderResults();
+
+  const chartImg = await screen.findByRole("img", {
+    name: "Radar chart showing rubric scores on a 1 to 5 scale",
+  });
+  expect(chartImg).toBeInTheDocument();
+  expect(chartImg).not.toHaveClass("max-w-[340px]");
+
+  expect(screen.getByText("Problem Solving & Algorithms", { selector: "td" })).toBeInTheDocument();
+  expect(screen.getByText("Software Design & Architecture", { selector: "td" })).toBeInTheDocument();
+  expect(screen.getByText("Technical Communication", { selector: "td" })).toBeInTheDocument();
 });

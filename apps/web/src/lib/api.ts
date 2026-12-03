@@ -1,14 +1,24 @@
 import axios from 'axios';
-import { AdminStats, CreateSessionInput, EndReason, Feedback, ImprovementPlan, VoiceToken } from '@interview/contracts';
+import {
+  AdminStats,
+  CreateResumeMatchInput,
+  CreateSessionInput,
+  EndReason,
+  Feedback,
+  GitHubContributionsSummary,
+  ImprovementPlan,
+  VoiceToken,
+} from '@interview/contracts';
 import type { z } from 'zod';
 import { supabase } from './supabase';
 import type {
+  ResumeMatchResponse,
+  ResumeMatchesListResponse,
   ResumeResponse,
   RolesResponse,
   SessionResponse,
   SessionsListResponse,
   TurnResponse,
-  TurnsListResponse,
   TurnSpeaker,
 } from '../types';
 
@@ -59,6 +69,35 @@ export const getLatestResume = async (): Promise<ResumeResponse> => {
   return data;
 };
 
+// Resume Match endpoints (FR-34, RJ-16)
+export const createResumeMatch = async (
+  resumeId: string,
+  input: CreateResumeMatchInput
+): Promise<ResumeMatchResponse> => {
+  const { data } = await api.post<ResumeMatchResponse>(
+    `/resume/${resumeId}/matches`,
+    input
+  );
+  return data;
+};
+
+export const getResumeMatches = async (
+  resumeId: string
+): Promise<ResumeMatchesListResponse> => {
+  const { data } = await api.get<ResumeMatchesListResponse>(
+    `/resume/${resumeId}/matches`
+  );
+  return data;
+};
+
+export const deleteResumeMatch = async (
+  resumeId: string,
+  matchId: string
+): Promise<{ success: boolean }> => {
+  await api.delete<void>(`/resume/${resumeId}/matches/${matchId}`);
+  return { success: true };
+};
+
 // Authenticated application-profile endpoints.
 // Supabase Auth handles sign-in/sign-up/sign-out in AuthContext; these
 // endpoints never receive a password from the browser.
@@ -88,6 +127,12 @@ export const exportMyData = async (): Promise<Blob> => {
   return data;
 };
 
+// Verified meaningful GitHub contributions summary (FR-10, VM-13).
+export const getMyGithubContributions = async (): Promise<GitHubContributionsSummary> => {
+  const { data } = await api.get<{ success: boolean; data?: unknown }>('/me/github');
+  return GitHubContributionsSummary.parse(data.data);
+};
+
 // Owner Dashboard platform statistics (FR-32, Issue #201).
 export const getAdminStats = async (): Promise<{ success: boolean; data: AdminStats }> => {
   const { data } = await api.get<{ success: boolean; data: AdminStats }>('/admin/stats');
@@ -115,11 +160,6 @@ export const createSession = async (setup: z.input<typeof CreateSessionInput>): 
 
 export const getSession = async (sessionId: string): Promise<SessionResponse> => {
   const { data } = await api.get<SessionResponse>(`/sessions/${sessionId}`);
-  return data;
-};
-
-export const getTurns = async (sessionId: string): Promise<TurnsListResponse> => {
-  const { data } = await api.get<TurnsListResponse>(`/sessions/${sessionId}/turns`);
   return data;
 };
 

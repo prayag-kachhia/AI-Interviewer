@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * The end-to-end golden path (P-14): a real browser against a real API and database, with
+ * GUI end-to-end test suite: real browsers against a real API and database, with
  * Gemini replaced by e2e/fake-gemini.ts. Sign-in uses the real Supabase project and a dedicated
  * test account.
  *
@@ -23,12 +23,27 @@ export default defineConfig({
   timeout: 120_000,
   expect: { timeout: 15_000 },
   retries: process.env.CI ? 1 : 0,
+  // Tests share a single E2E Supabase user, throwaway Postgres DB, and fake-gemini server.
+  workers: 1,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    ...devices['Desktop Chrome'],
     baseURL: `http://localhost:${WEB_PORT}`,
     trace: 'retain-on-failure',
   },
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'firefox',
+      use: { ...devices['Desktop Firefox'] },
+    },
+    {
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'] },
+    },
+  ],
   webServer: [
     {
       command: 'bun e2e/fake-gemini.ts',

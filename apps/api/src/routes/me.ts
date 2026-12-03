@@ -1,8 +1,35 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth';
 import prisma from '../db';
+import { getCandidateGithubSummary } from '../services/github.service';
 
 const router = Router();
+
+/**
+ * Return the authenticated user's verified, meaningful GitHub contributions summary (FR-10, VM-13).
+ * Never accepts user IDs or GitHub usernames from query/params and never triggers external APIs.
+ */
+router.get('/github', authenticate, async (req, res) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    res.status(401).json({
+      success: false,
+      message: 'Unauthorized',
+    });
+    return;
+  }
+
+  const summary = await getCandidateGithubSummary(userId, {
+    verifiedGitHubLogin: req.user?.githubUsername ?? null,
+    isGitHubUser: req.user?.isGitHubUser,
+    supabaseUserId: req.user?.supabaseUserId ?? null,
+  });
+
+  res.status(200).json({
+    success: true,
+    data: summary,
+  });
+});
 
 /**
  * Export the authenticated user's application data as a JSON file.

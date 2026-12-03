@@ -91,10 +91,9 @@ jobs:
           docker logs api
           exit 1
 
-  # The golden path in a real browser (P-14): sign in, upload a resume, a typed interview with
-  # two answers, end it, read the feedback. Runs against this job's own Postgres, with Gemini
-  # replaced by apps/web/e2e/fake-gemini.ts. Sign-in uses the real Supabase project with a
-  # dedicated test account (E2E_EMAIL / E2E_PASSWORD secrets) and the public anon key.
+  # GUI end-to-end suite: real browsers against this job's own Postgres, with Gemini
+  # replaced by apps/web/e2e/fake-gemini.ts. Sign-in uses the real Supabase project
+  # with a dedicated test account (E2E_EMAIL / E2E_PASSWORD secrets) and public anon key.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -137,13 +136,20 @@ jobs:
       - name: Apply migrations to the e2e database
         run: bun run --filter @interview/api db:migrate
 
+      - name: Verify E2E credentials
+        run: |
+          test -n "$SUPABASE_URL" || (echo "SUPABASE_URL is missing" && exit 1)
+          test -n "$SUPABASE_ANON_KEY" || (echo "SUPABASE_ANON_KEY is missing" && exit 1)
+          test -n "$E2E_EMAIL" || (echo "E2E_EMAIL secret is missing" && exit 1)
+          test -n "$E2E_PASSWORD" || (echo "E2E_PASSWORD secret is missing" && exit 1)
+
       - name: Install Chromium
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
 
-      - name: Run the golden path
+      - name: Run Playwright E2E tests (Chromium)
         working-directory: apps/web
-        run: npx playwright test
+        run: npx playwright test --project=chromium
 
       - name: Keep the trace if it failed
         if: failure()
