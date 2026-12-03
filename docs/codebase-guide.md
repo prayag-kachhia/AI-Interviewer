@@ -31,7 +31,8 @@ apps/
     src/server.ts           mounts the routers, CORS, the error handler, starts the worker
     src/routes/             one file per resource: URLs, input checks, HTTP status codes
     src/services/           the logic and the database calls
-    src/middleware/         auth.ts (sign-in check), adminAuth.ts (owner dashboard gate)
+    src/middleware/         auth.ts (sign-in check), adminAuth.ts (owner dashboard gate),
+                            rate-limit.ts (per-user limits), security-headers.ts (API headers)
     src/worker.ts           the job worker (runs inside the API process)
     src/prompts/            the resume-parsing prompt
     src/data/resources.ts   curated learning resources for the improvement guide
@@ -176,7 +177,8 @@ production automatically.
   fetch/filter meaningful merged public PRs, and summarize them into `GithubProfile`).
 - **Claiming** uses `FOR UPDATE SKIP LOCKED`, so several workers never take the same job. A job
   locked for more than 5 minutes is taken over.
-- **Retries:** a temporary error (rate limit, 5xx, timeout) is retried, up to 3 attempts in all.
+- **Retries:** a temporary error (rate limit, 5xx, timeout) is retried, up to 3 attempts in all,
+  waiting 30 s and then 60 s between them (#402). A Gemini spending-cap error fails at once.
   Then the job is marked failed; a failed `session.ended` job writes failed feedback, so the
   candidate sees Try again instead of waiting forever.
 - **Where it runs:** inside the API process (`server.ts`), unless `WORKER=off`. `bun run worker`
@@ -254,8 +256,6 @@ From the 19 Nov review, re-checked on 3 Dec. Each gap names its issue or pull re
 - **Rate limits are per API instance.** The per-user limits on the Gemini-backed routes (#390) live
   in memory, so with two Cloud Run instances a user can reach up to twice the limit, and a deploy
   resets them.
-- **A Gemini timeout or server error is retried straight away.** Rate-limit errors have waited
-  before retrying since #324; the other transient errors don't yet (FX-7, #335).
 - **Long interviews take more than 15 seconds to grade** (NFR-03 is Partial); quality was put
   first.
 

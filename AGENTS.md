@@ -15,6 +15,7 @@ in `docs/codebase-guide.md`.
     the owner dashboard (`ADMIN_EMAILS`, 404 for everyone else).
     `rate-limit.ts` sets per-user hourly limits on the Gemini-backed routes (429 when over; in
     memory, so per instance).
+    `security-headers.ts` adds the security headers to every API response.
   - `src/db.ts` is the Prisma client. `src/errors.ts` holds `AppError`, `NotFoundError` and
     `getUserResourceOr404`.
   - Gemini is called only from services: `gemini.service.ts` (resume), `interviewer.service.ts`
