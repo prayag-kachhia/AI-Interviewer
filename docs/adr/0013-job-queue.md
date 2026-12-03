@@ -61,3 +61,11 @@ Gemini's output grow with every answer, and full-length interviews (10–20 answ
 the 12-second deadline every time. The API also scales to zero now; the queue's design is what
 makes that safe, since jobs survive a stopped instance. See [ADR-0015](0015-scale-to-zero.md).
 
+## Update, 3 Dec 2026
+
+The queue now has five job types, not three (`apps/api/src/services/job-types.ts`). The two new
+ones are `github.analyze`, which fetches and summarises a candidate's verified public GitHub PRs
+(FR-10), and `session.sweep`, which the worker enqueues every 5 minutes. The sweep ends `LIVE`
+sessions past their maximum duration plus grace period (default 15 + 5 minutes) and enqueues
+`session.ended` for each one.
+

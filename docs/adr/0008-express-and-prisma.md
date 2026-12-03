@@ -29,3 +29,8 @@ The Express + Prisma app becomes `apps/api` and `apps/web` in the Bun workspace 
   CommonJS app can import the ESM package.
 - Revisit after exams if there's a reason to. Moving to another framework means rewriting the
   routes, controllers and tests, so do it only for a concrete need.
+
+## Update, 3 Dec 2026
+
+The API now uses Prisma 7, not Prisma 5. The controllers layer was removed in #118, so the API
+is organised as routes → services → Prisma models, with one route file per resource.

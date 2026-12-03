@@ -85,7 +85,6 @@ classDiagram
         }
         class InsightsRouter {
             +GET /api/insights
-            +GET /api/insights/:userId
             +PATCH /api/insights/progress
         }
         class MeRouter {
@@ -101,10 +100,12 @@ classDiagram
         class SessionService {
             +createSession(userId, input)
             +getOwnedSession(sessionId, userId)
+            +assertSessionActive(session, now, env)
             +listSessions(userId)
             +listTurns(sessionId, userId)
             +addTurn(sessionId, userId, speaker, text, latencyMs)
             +endSession(sessionId, userId, endReason)
+            +sweepExpiredLiveSessions(now, env)
             +updateSessionKeep(sessionId, userId, keep)
             +deleteSession(sessionId, userId)
             +recentQuestions(userId, roleId, limit)
@@ -160,6 +161,7 @@ classDiagram
         class AdminService {
             +getPlatformStats(referenceDate)
             +isAdminEmail(email)
+            +isVerifiedAdmin(email, isConfirmed)
         }
     }
 
@@ -236,9 +238,9 @@ classDiagram
     }
 
     AdminAuthMiddleware --> AuthMiddleware : configures 404 mode
-    AdminAuthMiddleware --> AdminService : isAdminEmail()
+    AdminAuthMiddleware --> AdminService : isVerifiedAdmin()
     AuthRouter --> AuthMiddleware : protected by
-    AuthRouter --> AdminService : isAdminEmail()
+    AuthRouter --> AdminService : isVerifiedAdmin()
     SessionsRouter --> SessionService : delegates
     SessionsRouter --> BriefingService : builds briefing
     SessionsRouter --> VoiceProviderService : mints token
@@ -321,9 +323,9 @@ classDiagram
         +status = 400
         +constructor(message = "Turn text exceeds maximum...")
     }
-    class InvalidTimestampError {
+    class TypedAiTurnError {
         +status = 400
-        +constructor(message: string)
+        +constructor(message = "AI turns cannot be submitted directly in typed mode")
     }
     class InvalidEndReasonError {
         +status = 400
@@ -337,13 +339,17 @@ classDiagram
         +status = 409
         +constructor(message = "This session has already ended")
     }
+    class SessionExpiredError {
+        +status = 409
+        +constructor(message = "This session has exceeded the maximum allowed duration")
+    }
     class FeedbackRetryConflictError {
         +status = 409
         +constructor(message = "Only failed feedback evaluations can be retried")
     }
     class VoiceProviderTimeoutError {
         +status = 503
-        +constructor(message = "Voice service timed out, please try again")
+        +constructor(message = "Voice service unavailable, try again")
     }
     class InterviewerTimeoutError {
         +status = 503
@@ -385,10 +391,11 @@ classDiagram
     AppError <|-- NotFoundError
     AppError <|-- InvalidRoleError
     AppError <|-- TurnTextTooLongError
-    AppError <|-- InvalidTimestampError
+    AppError <|-- TypedAiTurnError
     AppError <|-- InvalidEndReasonError
     AppError <|-- InvalidPdfError
     AppError <|-- SessionEndedError
+    AppError <|-- SessionExpiredError
     AppError <|-- FeedbackRetryConflictError
     AppError <|-- VoiceProviderTimeoutError
     AppError <|-- InterviewerTimeoutError
@@ -409,11 +416,11 @@ classDiagram
 | Exception / Input | HTTP Status | JSON Response Shape | Source Module |
 |---|---|---|---|
 | `NotFoundError` | `404` | `{ success: false, message }` | `src/errors.ts` |
-| `InvalidRoleError`, `TurnTextTooLongError`, `InvalidTimestampError`, `InvalidEndReasonError` | `400` | `{ success: false, message }` | `src/services/session.service.ts` |
+| `InvalidRoleError`, `TurnTextTooLongError`, `TypedAiTurnError`, `InvalidEndReasonError` | `400` | `{ success: false, message }` | `src/services/session.service.ts` |
 | `InvalidPdfError` | `400` | `{ success: false, message }` | `src/services/pdf.service.ts` |
 | `multer.MulterError` (`LIMIT_FILE_SIZE` / other) | `413` / `400` | `{ success: false, message }` | `src/server.ts` |
 | `UserRateLimiter` exceeded (`rate-limit.ts`) | `429` | `{ success: false, message }` (+ `Retry-After`) | `src/middleware/rate-limit.ts` |
-| `SessionEndedError` | `409` | `{ success: false, message }` | `src/services/session.service.ts` |
+| `SessionEndedError`, `SessionExpiredError` | `409` | `{ success: false, message }` | `src/services/session.service.ts` |
 | `FeedbackRetryConflictError` | `409` | `{ success: false, message }` | `src/services/feedback.service.ts` |
 | `VoiceProviderTimeoutError` | `503` | `{ success: false, message }` | `src/services/voice-provider.service.ts` |
 | `InterviewerTimeoutError` | `503` | `{ success: false, message }` | `src/services/interviewer.service.ts` |
@@ -424,7 +431,7 @@ classDiagram
 
 ### 2.3 Job Types & Background Worker Queue
 
-Long-running tasks run asynchronously via PostgreSQL (`jobs` table) and `worker.ts`. `JOB_TYPES` (`src/services/job-types.ts`) defines the four supported job types dispatched by `handleJob(job)`.
+Long-running tasks run asynchronously via PostgreSQL (`jobs` table) and `worker.ts`. `JOB_TYPES` (`src/services/job-types.ts`) defines the five supported job types dispatched by `handleJob(job)`.
 
 ```mermaid
 classDiagram
@@ -433,6 +440,7 @@ classDiagram
     class JOB_TYPES {
         <<enumeration>>
         +SESSION_ENDED = "session.ended"
+        +SESSION_SWEEP = "session.sweep"
         +INSIGHTS_REFRESH = "insights.refresh"
         +RETENTION_PURGE = "retention.purge"
         +GITHUB_ANALYZE = "github.analyze"
@@ -459,16 +467,21 @@ classDiagram
         +calculateTransientRetryAt(attempts: number, now?: Date) Date
         +calculateRateLimitRetryAt(resetAt, attempts, now) Date
         +enqueueDailyRetentionPurge(now?: Date) Promise~void~
+        +enqueuePeriodicSessionSweep(now?: Date) Promise~void~
     }
 
     class SessionEndedHandler {
         +handleSessionEnded(job: Job, options?) Promise~void~
+    }
+    class SessionSweepHandler {
+        +sweepExpiredLiveSessions(now?: Date, env?) Promise~SweepExpiredSessionsResult~
     }
     class InsightsRefreshHandler {
         +handleInsightsRefresh(job: Job, options?) Promise~void~
     }
     class RetentionPurgeHandler {
         +purgeExpiredSessions(now?: Date) Promise~BatchPayload~
+        +purgeCompletedJobs(now?: Date) Promise~BatchPayload~
     }
     class GithubAnalyzeHandler {
         +handleGithubAnalyze(job: Job) Promise~void~
@@ -477,6 +490,7 @@ classDiagram
     WorkerLoop --> JobQueueService : polls via processNextJob()
     WorkerLoop ..> JOB_TYPES : switches on job.type
     WorkerLoop --> SessionEndedHandler : "session.ended"
+    WorkerLoop --> SessionSweepHandler : "session.sweep"
     WorkerLoop --> InsightsRefreshHandler : "insights.refresh"
     WorkerLoop --> RetentionPurgeHandler : "retention.purge"
     WorkerLoop --> GithubAnalyzeHandler : "github.analyze"
@@ -485,9 +499,10 @@ classDiagram
 
 | Job Type | Enqueued By | Handler | Retry & Failure Semantics |
 |---|---|---|---|
-| `session.ended` | `session.service.ts` (`endSession`), `feedback.service.ts` (`retryFeedbackEvaluation`) | `handleSessionEnded` | Evaluates transcript via Gemini (`60 s` timeout). If no candidate answers exist (`NoCandidateAnswersError`), saves `Feedback.status = 'failed'` (`no_answers`) and completes without retrying. All transient errors (`429`, `5xx`, timeout) with `attempts < 3` requeue with delayed `availableAt` (`calculateTransientRetryAt`: `30s * 2^(attempt-1)` capped at `300s`, or `resetAt` on rate limit); monthly spending-cap errors (`isMonthlySpendingCapError`) or permanent errors fail immediately. |
+| `session.ended` | `session.service.ts` (`endSession`, `sweepExpiredLiveSessions`), `feedback.service.ts` (`retryFeedbackEvaluation`) | `handleSessionEnded` | Evaluates transcript via Gemini (`60 s` timeout). If no candidate answers exist (`NoCandidateAnswersError`), saves `Feedback.status = 'failed'` (`no_answers`) and completes without retrying. All transient errors (`429`, `5xx`, timeout) with `attempts < 3` requeue with delayed `availableAt` (`calculateTransientRetryAt`: `30s * 2^(attempt-1)` capped at `300s`, or `resetAt` on rate limit); monthly spending-cap errors (`isMonthlySpendingCapError`) or permanent errors fail immediately. |
+| `session.sweep` | `worker.ts` (`enqueuePeriodicSessionSweep`, every 5 minutes) | `sweepExpiredLiveSessions` (`session.service.ts`) | Ends `LIVE` sessions whose `startedAt` is older than `SESSION_MAX_DURATION_MINUTES` + `SESSION_GRACE_PERIOD_MINUTES` (default 15 + 5 minutes): each gets a conditional `LIVE → ENDED` update (sets `endedAt`, no `endReason`) and a `session.ended` job in the same transaction. |
 | `insights.refresh` | `feedback.service.ts` (`handleSessionEnded` on success) | `handleInsightsRefresh` | Synthesizes topic scores (DBMS, OOP, OS, CN, DSA, SQL, System Design) and updates `ImprovementPlan`. |
-| `retention.purge` | `worker.ts` (`enqueueDailyRetentionPurge`, once per UTC day) | `purgeExpiredSessions` | Deletes ended sessions older than 30 days where `keep = false` (NFR-11, FR-29). |
+| `retention.purge` | `worker.ts` (`enqueueDailyRetentionPurge`, once per UTC day) | `purgeExpiredSessions`, `purgeCompletedJobs` | Deletes ended sessions older than 30 days where `keep = false` (NFR-11, FR-29), then deletes `completed` job rows older than 30 days. |
 | `github.analyze` | `github.service.ts` (`maybeEnqueueGithubAnalysis`) | `handleGithubAnalyze` | Fetches up to `30` verified public GitHub PRs, filters meaningful diffs and summarizes them (`enrichAndSummarizeContributions`), and caches them in `GithubProfile` (with delayed backoff on rate limits). |
 
 ---
