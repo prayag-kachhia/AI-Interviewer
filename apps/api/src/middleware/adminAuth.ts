@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { createAuthMiddleware } from './auth';
-import { isAdminEmail } from '../services/admin.service';
+import { isVerifiedAdmin } from '../services/admin.service';
 
 /**
  * Stage 1: Authenticate the admin request using the canonical authentication mechanism,
@@ -23,7 +23,7 @@ export const requireAdmin = (
   next: NextFunction
 ): void => {
   const user = req.user;
-  if (!user || !user.isEmailConfirmed || !isAdminEmail(user.email)) {
+  if (!user || !isVerifiedAdmin(user.email, user.isEmailConfirmed)) {
     res.status(404).json({ success: false, message: 'Not found' });
     return;
   }
