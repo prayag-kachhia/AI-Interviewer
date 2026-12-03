@@ -8,6 +8,7 @@ import type { VoiceAdapterCallbacks } from '../../lib/voiceAdapter';
 
 const mockState = vi.hoisted(() => ({
   liveInstances: [] as Array<{ callbacks: VoiceAdapterCallbacks; sendText: ReturnType<typeof vi.fn> }>,
+  browserInstances: [] as Array<{ setMuted: ReturnType<typeof vi.fn> }>,
 }));
 
 vi.mock('../../lib/api', () => ({
@@ -38,7 +39,22 @@ vi.mock('../../lib/geminiLiveAdapter', () => {
 });
 
 vi.mock('../../lib/voiceAdapter', () => {
-  class MockBrowserWebSpeechVoiceAdapter {}
+  class MockBrowserWebSpeechVoiceAdapter {
+    public readonly providerLabel = 'Browser Web Speech Audio';
+    public readonly isExternalProvider = false;
+    public readonly isSpeechRecognitionSupported = true;
+    public speakAiQuestion = vi.fn();
+    public finishCandidateTurn = vi.fn();
+    public setMuted = vi.fn();
+    public setPaused = vi.fn();
+    public sendText = vi.fn();
+    public disconnect = vi.fn();
+
+    async connect(_sessionId: string, callbacks: VoiceAdapterCallbacks): Promise<void> {
+      mockState.browserInstances.push(this);
+      callbacks.onStateChange('IDLE');
+    }
+  }
   return { BrowserWebSpeechVoiceAdapter: MockBrowserWebSpeechVoiceAdapter };
 });
 
@@ -53,14 +69,14 @@ function wrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
-function liveSession(startedAt = new Date().toISOString()) {
+function liveSession(startedAt = new Date().toISOString(), mode = 'voice') {
   return {
     success: true,
     data: {
       id: 's1',
       userId: 'u1',
       role: 'software-engineer',
-      mode: 'voice',
+      mode,
       status: 'LIVE',
       startedAt,
       endedAt: null,
@@ -82,6 +98,7 @@ describe('useInterview (coverage)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockState.liveInstances = [];
+    mockState.browserInstances = [];
   });
 
   afterEach(() => {
@@ -162,5 +179,57 @@ describe('useInterview (coverage)', () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(api.endSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the microphone muted when live voice drops and browser speech takes over', async () => {
+    const { result, live } = await renderLiveInterview();
+    act(() => {
+      result.current.handleToggleMute();
+    });
+    expect(result.current.isMuted).toBe(true);
+
+    await act(async () => {
+      live.callbacks.onError?.('Live socket closed');
+    });
+    await waitFor(() => expect(mockState.browserInstances).toHaveLength(1));
+    expect(mockState.browserInstances[0].setMuted).toHaveBeenCalledWith(true);
+    expect(result.current.voiceWarning).toContain('Live voice unavailable (Live socket closed)');
+  });
+
+  it('ignores a next question that arrives after the interview has ended', async () => {
+    vi.mocked(api.getSession).mockResolvedValueOnce(liveSession(new Date().toISOString(), 'typed'));
+    vi.mocked(api.postTurn).mockResolvedValue({
+      success: true,
+      data: { id: 't1', sessionId: 's1', speaker: 'CANDIDATE', text: 'My answer', timestampSec: 1, turnIndex: 1, createdAt: '' },
+    } as never);
+    let deliverQuestion: (value: unknown) => void = () => {};
+    vi.mocked(api.postNextQuestion).mockReturnValue(new Promise((resolve) => (deliverQuestion = resolve)) as never);
+    vi.mocked(api.endSession).mockResolvedValue({ success: true, data: { endedAt: new Date().toISOString() } } as never);
+
+    const { result } = renderHook(() => useInterview(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => {
+      result.current.setTypedAnswer('My answer');
+    });
+    let submitting: Promise<void> = Promise.resolve();
+    await act(async () => {
+      submitting = result.current.handleTypedSubmit();
+    });
+    await waitFor(() => expect(api.postNextQuestion).toHaveBeenCalled());
+
+    await act(async () => {
+      await result.current.handleEndInterview();
+    });
+    expect(result.current.status).toBe('ENDED');
+
+    await act(async () => {
+      deliverQuestion({
+        success: true,
+        data: { id: 'late', sessionId: 's1', speaker: 'AI', text: 'A late question?', timestampSec: 2, turnIndex: 2, createdAt: '' },
+      });
+      await submitting;
+    });
+    expect(result.current.currentAiQuestion).toBe('');
+    expect(result.current.turns.map((t) => t.id)).not.toContain('late');
   });
 });
