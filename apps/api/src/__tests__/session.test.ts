@@ -876,6 +876,59 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
       }
       expect(prisma.turn.create).not.toHaveBeenCalled();
     });
+
+    it('rejects speaker AI on POST /turns when session is in typed mode (FX-15)', async () => {
+      (prisma.session.findFirst as any).mockResolvedValueOnce({
+        id: 'sess-typed-1',
+        userId: AUTH_USER.id,
+        role: 'software-engineer',
+        mode: 'typed',
+        status: 'LIVE',
+        startedAt: new Date(Date.now() - 30_000),
+        endedAt: null,
+      });
+
+      const res = await request(app)
+        .post('/api/sessions/sess-typed-1/turns')
+        .set('Authorization', authHeader())
+        .send({ speaker: 'AI', text: 'Forged AI question in typed mode' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toContain('AI turns cannot be submitted directly in typed mode');
+      expect(prisma.turn.create).not.toHaveBeenCalled();
+    });
+
+    it('allows speaker CANDIDATE on POST /turns in typed mode (FX-15)', async () => {
+      (prisma.session.findFirst as any).mockResolvedValueOnce({
+        id: 'sess-typed-1',
+        userId: AUTH_USER.id,
+        role: 'software-engineer',
+        mode: 'typed',
+        status: 'LIVE',
+        startedAt: new Date(Date.now() - 30_000),
+        endedAt: null,
+      });
+      (prisma.turn.count as any).mockResolvedValueOnce(1);
+      (prisma.turn.create as any).mockResolvedValueOnce({
+        id: 'turn-typed-cand',
+        sessionId: 'sess-typed-1',
+        speaker: 'CANDIDATE',
+        text: 'Typed candidate answer.',
+        timestampSec: 30,
+        turnIndex: 2,
+        createdAt: new Date(),
+      });
+
+      const res = await request(app)
+        .post('/api/sessions/sess-typed-1/turns')
+        .set('Authorization', authHeader())
+        .send({ speaker: 'CANDIDATE', text: 'Typed candidate answer.' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.speaker).toBe('CANDIDATE');
+    });
   });
 
   describe('POST /api/sessions/:id/end (LS4)', () => {
