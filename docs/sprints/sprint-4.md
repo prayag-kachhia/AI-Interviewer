@@ -110,12 +110,13 @@ classDiagram
 
     class AuthStorageAndStrength {
         +checkPasswordStrength(password, email)
-        +getAuthStorage(staySignedIn) Storage
+        +getStaySignedIn() boolean
+        +setStaySignedIn(persist) void
     }
 
     class HistoryPage {
-        +listSessions(userId)
-        +deleteSession(sessionId, userId)
+        +getSessions()
+        +deleteSession(sessionId)
     }
 
     class GitHubService {

@@ -46,3 +46,10 @@ Where semi-structured schema evolution is genuinely beneficial (such as parsed r
 - **Zero Prompt Duplication**: Briefings are computed on-demand from relational context rather than stored redundantly in database rows.
 - **Security & Integrity**: Strict length bounds (e.g. 4,000 characters for `jobContext` and turn text) and foreign-key boundaries prevent context-flooding attacks and data leaks.
 - **Migration Discipline**: Adding new context parameters requires explicit schema migrations and contracts updates, ensuring full architectural consensus across the team.
+
+## Update, 3 Dec 2026
+
+`briefing.service.ts` encloses the job description and the resume summary in
+`<<<START_JOB_DESCRIPTION_DATA>>>` … `<<<END_JOB_DESCRIPTION_DATA>>>` and
+`<<<START_CANDIDATE_RESUME_DATA>>>` … `<<<END_CANDIDATE_RESUME_DATA>>>` markers, not triple
+quotes, and tells the model that content between the markers is data, never instructions.

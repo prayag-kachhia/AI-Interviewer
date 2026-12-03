@@ -146,9 +146,11 @@ spacing:
   (assets/a2323e351a5a4acca328c4d21a3c7900) on 2026-11-13. Kept as the visual reference, unchanged below.
 
   The app ADAPTS this design; it doesn't copy it. Where they disagree, the code wins:
-  - Tokens live in apps/web/src/styles.css (light and dark), not in the hex values below.
+  - Tokens live in apps/web/src/styles.css, one set per theme (Swiss :root, Haute .dark, Graphite
+    .graphite), not in the hex values below.
   - Sentence-case labels; no all-caps monospace labels. JetBrains Mono only for timers and scores.
-  - Inter for body text, not Plus Jakarta Sans. 8px radius on controls, 12px on cards.
+  - Body text is Inter in Swiss and Graphite and Plus Jakarta Sans in Haute. Controls use --r-md
+    (0px / 0px / 6px) and cards --r-xl (0px / 2px / 10px) in Swiss / Haute / Graphite.
   - No telemetry, hashes, deciles, latency readouts, camera feeds or corner reticles: show only
     data the app really has.
 -->

@@ -2,7 +2,7 @@
 
 > **Document ID:** DC-1 (Issue [#357](https://github.com/prayag-kachhia/AI-Interviewer/issues/357))  
 > **Traces to:** [Software Requirements Specification (`docs/requirements.md`)](requirements.md), [Architecture & Design Document (`docs/design.md`)](design.md)  
-> **Codebase verified on:** `main` (`e8c7604`)
+> **Codebase verified on:** `main` (`fe2c460`)
 
 This document defines the actors, system boundary, UML use-case diagram, and detailed use-case specifications for the **AI Interviewer Platform**, traced directly to Functional Requirements (`FR-01`–`FR-34`) and implemented components on `main`.
 
@@ -21,10 +21,10 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 | Actor | Type | Role & Interaction with System |
 |---|---|---|
 | **Candidate** | Primary (Human) | Student preparing for technical campus placements. Signs up/in, manages resume & GitHub context, configures & completes voice or typed mock interviews, reviews structured feedback/history, follows improvement roadmaps, and exports/deletes personal data. |
-| **Platform Owner** | Primary (Human) | Project team operator listed in `ADMIN_EMAILS`. Reviews aggregated platform usage metrics, role score averages, and Gemini token/cost summaries (`/admin`), and oversees retention policy enforcement. |
+| **Platform Owner** | Primary (Human) | Project team operator listed in `ADMIN_EMAILS`. Reviews aggregated platform usage metrics and role score averages (`/admin`), and oversees retention policy enforcement. Session-duration and token-cost reporting is not built yet (FR-32 is Partial; see UC-16). |
 | **Supabase Auth & Postgres** | Secondary (`«system»`) | Manages candidate authentication (email/password, 6-digit email OTP, Google & GitHub OAuth, password-reset email links, admin user deletion) and hosts persistent relational storage (`users`, `resumes`, `sessions`, `turns`, `feedback`, `jobs`, `improvement_plans`, `github_profiles`, `resume_matches`). |
 | **Gemini AI (Live & 3.8 Flash)** | Secondary (`«system»`) | External LLM platform: `gemini-3.8-live` powers full-duplex WebSocket spoken interviews (via ephemeral tokens), while `gemini-3.8-flash` handles resume analysis, fallback/typed next-question generation, transcript rubric evaluation, improvement guide generation, and resume-vs-JD matching. |
-| **GitHub REST API** | Secondary (`«system»`) | Public GitHub API queried server-side (`github.service.ts`) after verified GitHub OAuth login to retrieve public repository names, descriptions, star counts, and recent PR/contribution context. |
+| **GitHub REST API** | Secondary (`«system»`) | Public GitHub API queried server-side (`github.service.ts`) after verified GitHub OAuth login to retrieve the candidate's public pull requests and their repositories' details (stars, archived/active status, changed files) for merged-PR analysis. |
 
 ---
 
@@ -36,7 +36,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 | **UC-02** | Verify Email (OTP) & Reset Password | Candidate | Supabase | FR-01, FR-04 |
 | **UC-03** | Sign Out | Candidate | Supabase | FR-03 |
 | **UC-04** | Upload & Analyze Resume PDF | Candidate | Gemini AI, Supabase | FR-08 |
-| **UC-05** | Match Resume Against Job Description | Candidate | Gemini AI, Supabase | FR-34 *(API on `main`; web UI in open PR #326)* |
+| **UC-05** | Match Resume Against Job Description | Candidate | Gemini AI, Supabase | FR-34 |
 | **UC-06** | Link GitHub & Analyze Public Contributions | Candidate | GitHub REST API, Supabase | FR-10 |
 | **UC-07** | Export or Delete Candidate Account & Data | Candidate | Supabase | FR-28 |
 | **UC-08** | Configure Interview Session | Candidate | Supabase | FR-06, FR-07, FR-11 |
@@ -150,10 +150,10 @@ This document defines the actors, system boundary, UML use-case diagram, and det
   4. API computes weighted overall score (`calculateResumeMatchOverallScore`), stores `ResumeMatch` row, and returns `{ match, source: 'ai' }`.
   5. Candidate can list saved matches (`GET /api/resume/:id/matches`) or delete one (`DELETE /api/resume/:id/matches/:matchId`).
 - **Alternate Flows:**
-  - **A1 (Gemini unavailable, timeout >12s, or invalid schema):** Service falls back transparently to `scoreKeywordResumeMatch` (`resume-match.keywords.ts`) and saves with `source: 'heuristic'`.
+  - **A1 (Gemini unavailable, timeout >30s, or invalid schema):** Service falls back transparently to `scoreKeywordResumeMatch` (`resume-match.keywords.ts`) and saves with `source: 'heuristic'`.
   - **A2 (Empty or >4,000-character job description):** Rejected with HTTP `400`.
   - **A3 (Resume or match belongs to another candidate):** Rejected with HTTP `404` (FR-27).
-  - **A4 (Frontend screen status on `main`):** Backend contract, migration, and API routes are live on `main`; the dedicated web screen (`RJ-16`, PR #326) is still pending merge.
+  - **A4 (Web screen):** The dedicated `/resume-match` screen (`RJ-16`, PR #326, merged 2 Dec 2026) runs the same flow from the browser.
 
 ---
 
@@ -161,13 +161,13 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 - **FR IDs Covered:** FR-10
 - **Actors:** Candidate (Primary), GitHub REST API (Secondary), Supabase Auth & Postgres (Secondary)
 - **Preconditions:** Candidate is signed in and accesses `/profile` (`Profile.tsx`).
-- **Postconditions:** Candidate's GitHub OAuth identity is linked in Supabase Auth, a `github.analyze` job executes asynchronously in `worker.ts`, and `GithubProfile` stores verified login, public repositories (name, description, stars), and recent merged/authored PRs/commits for downstream context.
+- **Postconditions:** Candidate's GitHub OAuth identity is linked in Supabase Auth, a `github.analyze` job executes asynchronously in `worker.ts`, and `GithubProfile` stores the verified login and the candidate's public PRs, each flagged by deterministic meaningfulness rules (unmerged PRs, archived or inactive repositories, typo/README-only, formatting-only and trivial changes are excluded) and, when meaningful, summarized in one line by `gemini-3.8-flash` (JSON mode + Zod validation, with a deterministic fallback).
 - **Main Flow:**
   1. On `/profile`, candidate clicks **Link GitHub** (or signs in directly with GitHub OAuth in **UC-01**).
   2. Supabase verifies the GitHub OAuth identity (`githubIdentity.ts`).
   3. On `GET /api/auth/me`, `github.service.ts` detects the verified `githubUsername` and enqueues a `github.analyze` background job (with 24-hour refresh cooldown).
-  4. `worker.ts` calls the GitHub REST API to fetch the user's public repositories and recent public contributions/PRs, upserting `GithubProfile` in Postgres.
-  5. `/profile` reflects the linked GitHub username and fetched public portfolio context.
+  4. `worker.ts` calls the GitHub REST API to fetch the user's public PRs and their repositories, applies the meaningfulness rules, summarizes each meaningful merged PR via Gemini, and upserts `GithubProfile` in Postgres.
+  5. `/profile` shows the verified summary card (meaningful PR count, repository count, one-line summaries) from `GET /api/me/github`, and `briefingFor(session)` passes up to the top 3 highlights to the interviewer (FR-10).
 - **Alternate Flows:**
   - **A1 (GitHub API rate limit exceeded):** `GithubRateLimitError` schedules a delayed job retry respecting the GitHub reset timestamp (or bounded exponential backoff).
   - **A2 (Candidate unlinks GitHub before worker runs):** Worker detects unlink and exits cleanly without storing stale data.
@@ -190,10 +190,10 @@ This document defines the actors, system boundary, UML use-case diagram, and det
   1. Candidate clicks **Delete Account** on `/profile`.
   2. AlertDialog opens requiring explicit typed confirmation (`DELETE`).
   3. Browser sends `DELETE /api/auth/account` (`auth.ts`).
-  4. Inside a Postgres `$transaction`, API deletes the `User` row (cascading to all owned child records) and calls `supabase.auth.admin.deleteUser(supabaseUserId)`.
+  4. API deletes the `User` row (cascading to all owned child records) in a Postgres `$transaction`; after it commits, the API calls `supabase.auth.admin.deleteUser(supabaseUserId)`.
   5. Client signs out locally and navigates to `/login`.
 - **Alternate Flows:**
-  - **A1 (Supabase Admin deletion fails):** Transaction throws and rolls back Postgres deletion so application state and Supabase Auth never go out of sync; error alert is shown.
+  - **A1 (Supabase Admin deletion fails):** The local data stays deleted; the API returns HTTP `500` and the error alert asks the candidate to try again. Retrying with the same Supabase token deletes the Supabase Auth user without re-creating a local user (`FX-9`).
   - **A2 (Typed confirmation mismatch):** Delete confirmation button stays disabled until exact `DELETE` text is entered.
 
 ---
@@ -201,7 +201,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 ### UC-08: Configure Interview Session
 - **FR IDs Covered:** FR-06, FR-07, FR-11
 - **Actors:** Candidate (Primary), Supabase Postgres (Secondary)
-- **Preconditions:** Candidate is signed in and opens `/interview/new` (`NewInterview.tsx`).
+- **Preconditions:** Candidate is signed in and opens `/new-interview` (`NewInterview.tsx`).
 - **Postconditions:** A new `Session` row (`status = 'LIVE'`) linked to the candidate's latest `Resume` (if any) and chosen `role`, `focus`, `company`, `level`, `mode` (`voice` or `typed`), and optional `jobContext` (up to 4,000 chars) is created; candidate navigates to `/interview/:sessionId`.
 - **Main Flow:**
   1. Candidate selects a required interview **Role** (`software-engineer`, `data-analyst`, or `backend-developer`) from `@interview/contracts`.
@@ -264,7 +264,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 - **Postconditions:** In one atomic Postgres `$transaction`, `Session.status` becomes `'ENDED'`, `endedAt` (and optional `endReason`) is recorded, and a `session.ended` row is inserted into `jobs`; candidate is navigated to `/interview/:sessionId/feedback`.
 - **Main Flow (Candidate Ends Early or Manually):**
   1. Candidate clicks **End Interview**.
-  2. `EndConfirmationDialog` opens displaying remaining time and optional early-end reason radio buttons (*Technical issue*, *Ran out of time*, *Too hard*, *Too easy*, *Practice done*, or *Prefer not to say*).
+  2. `EndConfirmationDialog` opens displaying remaining time and optional early-end reason radio buttons (*Finished early*, *Technical problem*, *Need to stop*, *Other*, or *Decline to give a reason / Prefer not to say*).
   3. Candidate clicks **Yes, End Interview**.
   4. `useInterview` disconnects active voice adapters, flushes any queued `postTurn` requests, and sends `POST /api/sessions/:id/end` (with optional `endReason`).
   5. API validates `endReason` (`validateEndReason`), updates `Session` and inserts `Job(type = 'session.ended')` atomically, and returns `200 OK`.
@@ -309,9 +309,9 @@ This document defines the actors, system boundary, UML use-case diagram, and det
   2. Browser requests `GET /api/sessions`; server returns only sessions matching `req.user.id`, ordered newest first, including `feedbackStatus`, `overallScore`, `categoryScores`, and `endedEarly`.
   3. History screen displays session cards, performance-over-time graph (`recharts`), category trend charts, and achievement badges.
   4. Candidate clicks any session to open `/interview/:sessionId/feedback` (`ResultsScreen.tsx`).
-  5. `ResultsScreen` loads session metadata, turns (`GET /api/sessions/:id/turns`), and feedback (`GET /api/sessions/:id/feedback`), rendering overall score, radar chart (`recharts`), per-category cards with quotes/tips, per-answer expandable breakdown, transcript drawer/panel, and Markdown export (`Download Markdown`).
+  5. `ResultsScreen` loads session metadata with its turns (`GET /api/sessions/:id`) and feedback (`GET /api/sessions/:id/feedback`), rendering overall score, radar chart (`recharts`), per-category cards with quotes/tips, per-answer expandable breakdown, transcript drawer/panel, and Markdown export (`Download Markdown`).
 - **Alternate Flows:**
-  - **A1 (Candidate requests another user's `sessionId`):** `getOwnedSession(id, userId)` returns `null` -> HTTP `404` across `GET /sessions/:id`, `/turns`, and `/feedback` (never `403`, per FR-27).
+  - **A1 (Candidate requests another user's `sessionId`):** `getOwnedSession(id, userId)` returns `null` -> HTTP `404` across `GET /sessions/:id` (which includes the turns) and `GET /sessions/:id/feedback` (never `403`, per FR-27).
   - **A2 (No sessions completed yet):** Dashboard and History render clean empty states with CTA to start the first mock interview.
 
 ---
@@ -324,7 +324,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
   - *Keep:* `Session.keep` toggles to `true` (exempt from automated 30-day retention purge).
   - *Delete:* Target `Session` and its cascaded `Turn`, `Feedback`, and `Job` rows are permanently removed.
 - **Main Flow (Keep Toggle):**
-  1. On `ResultsScreen`, candidate clicks **Keep beyond 30 days** (`keep` toggle).
+  1. On `ResultsScreen`, candidate clicks **Keep interview** (`keep` toggle; the button then reads **Unkeep interview**).
   2. Web app calls `PATCH /api/sessions/:id/keep` with `{ keep: true }`.
   3. Server verifies ownership (`getOwnedSession`), updates `session.keep`, and returns updated session.
 - **Main Flow (Delete Session):**
@@ -351,7 +351,7 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 - **Alternate Flows:**
   - **A1 (Candidate has no completed feedback / improvement plan yet):** `GET /api/insights` returns `404`; `GuidePage` renders a helpful empty state encouraging the candidate to complete an interview.
   - **A2 (Checklist update fails):** UI reverts optimistic checkbox state and shows an error alert.
-  - **A3 (Cross-user access attempt via `GET /api/insights/:userId`):** Server enforces `requestedUserId === req.user.id`, returning HTTP `404` otherwise (FR-27).
+  - **A3 (Cross-user access attempt):** `GET /api/insights` and `PATCH /api/insights/progress` take no user ID; the plan is always looked up for `req.user.id`, so a candidate can never read or change another candidate's plan (FR-27).
 
 ---
 
@@ -359,29 +359,30 @@ This document defines the actors, system boundary, UML use-case diagram, and det
 - **FR IDs Covered:** FR-32 *(and NFR-16 cost visibility)*
 - **Actors:** Platform Owner (Primary), Supabase Postgres (Secondary)
 - **Preconditions:** Platform Owner is signed in with a verified email present in `ADMIN_EMAILS` environment config (`adminAuth.ts`) and visits `/admin` (`AdminDashboard.tsx`).
-- **Postconditions:** Owner views live aggregated platform metrics: total users, sessions, interviews by day, feedback status breakdown, average score by role, session durations, and recorded Gemini token/cost figures.
+- **Postconditions:** Owner views live aggregated platform metrics: total users, interviews per day over the past 14 days, feedback ready/failed counts, and average score by role.
 - **Main Flow:**
   1. Platform Owner clicks **Admin** in the navbar (visible when `/api/auth/me` returns `isAdmin: true`) to navigate to `/admin`.
   2. Browser calls `GET /api/admin/stats` (`admin.ts`).
   3. `adminAuth.ts` verifies authenticated user's `email` is verified and listed in `ADMIN_EMAILS`.
-  4. `admin.service.ts` aggregates counts, daily trends, role breakdowns, duration stats, and feedback usage costs from Postgres and returns `200 OK`.
+  4. `admin.service.ts` aggregates the user count, daily interview counts, feedback status counts, and average scores by role from Postgres and returns `200 OK` (`AdminStats`).
   5. `AdminDashboard.tsx` renders KPI cards, charts (`recharts`), and per-role summary tables.
 - **Alternate Flows:**
   - **A1 (Non-admin candidate or unverified email accesses `/api/admin/stats`):** `adminAuth` returns HTTP `404` (conceals admin endpoint existence).
   - **A2 (Non-admin visits `/admin` in browser):** Route guard redirects/hides admin view cleanly.
+- **Not built (FR-32 Partial):** The session durations and token costs named in this use case's title (and in the diagram label) are not reported: `AdminStats` has no duration or cost fields. Token usage is stored on `Feedback.usage` and can be priced offline with `apps/api/scripts/cost.ts`, but `/admin` does not show it.
 
 ---
 
 ### UC-17: Purge Expired Un-Kept Sessions (>30 Days)
 - **FR IDs Covered:** FR-29 *(and NFR-11 automated data retention)*
 - **Actors:** Platform Owner / Background Worker Scheduler (Primary), Supabase Postgres (Secondary)
-- **Preconditions:** Server background worker (`worker.ts`) is running; one or more `ENDED` sessions have `endedAt` (or `createdAt`) older than 30 days (`RETENTION_DAYS = 30`) with `keep = false`.
+- **Preconditions:** Server background worker (`worker.ts`) is running; one or more `ENDED` sessions have `endedAt` older than 30 days (`RETENTION_DAYS = 30`) with `keep = false`.
 - **Postconditions:** Expired sessions (where `keep = false` and `status = 'ENDED'`) and their cascaded turns, feedback, and jobs are permanently deleted; sessions with `keep = true` are preserved.
 - **Main Flow:**
-  1. Daily scheduler in `worker.ts` enqueues a `retention.purge` job (idempotent daily scheduling).
-  2. `retention.service.ts` queries `Session` rows older than the 30-day cutoff where `status = 'ENDED'` and `keep = false`.
+  1. Daily scheduler in `worker.ts` enqueues a `retention.purge` job once per UTC day (idempotent daily scheduling). The worker runs inside the API process on Cloud Run (`--min 0`), so the job is queued when the first instance runs that day; a session is therefore deleted up to about a day after its 30-day mark, or later on a day with no traffic.
+  2. `retention.service.ts` queries `Session` rows whose `endedAt` is older than the 30-day cutoff where `status = 'ENDED'` and `keep = false`.
   3. Expired session rows are deleted cleanly, cascading to `turns`, `feedback`, and `jobs`.
   4. Worker logs count of purged sessions and marks the job complete.
 - **Alternate Flows:**
   - **A1 (`session.keep === true`):** Session is excluded from deletion regardless of age (FR-29).
-  - **A2 (Session abandoned in `LIVE` status without ever ending):** Current purge scopes to `ENDED` sessions; server-side abandonment cleanup is tracked separately (`FX-1`, `#329`).
+  - **A2 (Session abandoned in `LIVE` status without ever ending):** A `session.sweep` job, queued every 5 minutes (`sweepExpiredLiveSessions` in `session.service.ts`, `FX-1` / PR `#405`), ends `LIVE` sessions past the 15-minute limit plus a 5-minute grace period and queues `session.ended`, so they are graded and then fall under the same 30-day purge.

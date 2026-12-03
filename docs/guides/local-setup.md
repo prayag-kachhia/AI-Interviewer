@@ -32,9 +32,11 @@ rows that aren't yours.
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase project; the service-role key never reaches the browser |
 | `DATABASE_URL` | Postgres connection string (the shared one, or a local one; see below) |
 | `GEMINI_API_KEY` | needed for voice, feedback, next questions and insights |
-| `GEMINI_EVAL_MODEL`, `GEMINI_RESUME_MODEL`, `GEMINI_LIVE_MODEL`, `GEMINI_INSIGHTS_MODEL` | optional model overrides |
+| `GEMINI_EVAL_MODEL`, `GEMINI_RESUME_MODEL`, `GEMINI_INTERVIEWER_MODEL`, `GEMINI_LIVE_MODEL`, `GEMINI_INSIGHTS_MODEL` | optional model overrides |
+| `GITHUB_TOKEN` | optional, server-only: GitHub REST API token for the GitHub contributions summary |
 | `ADMIN_EMAILS` | optional: comma-separated emails that can open `/admin` |
 | `WORKER` | optional: `off` stops the API running a job worker |
+| `SESSION_MAX_DURATION_MINUTES`, `SESSION_GRACE_PERIOD_MINUTES` | optional: 15 and 5 by default; after both, a `LIVE` session is expired on the server (409) and the sweep ends it |
 | `TEST_DATABASE_URL` | optional, tests only: a throwaway Postgres for the database tests |
 
 **Web** (`apps/web/.env.local`, everything here is public):
@@ -90,9 +92,10 @@ CI runs them on every PR anyway.
 
 ## The end-to-end test
 
-It runs the whole flow in Chromium: sign in, upload a resume, a typed interview, feedback. It
-needs a throwaway Postgres with the migrations applied (as above), the Supabase URL and anon
-key, and a test account:
+The specs in `apps/web/e2e/` run real flows in a browser: the golden path (sign in, upload a
+resume, a typed interview, feedback) plus resume upload, history, the Markdown download, themes,
+the admin 404 and account deletion. They need a throwaway Postgres with the migrations applied
+(as above), the Supabase URL and anon key, and a test account:
 
 ```bash
 cd apps/web
@@ -100,8 +103,11 @@ npx playwright install chromium        # once
 export DATABASE_URL=postgresql://postgres:postgres@localhost:5433/interview_test
 export SUPABASE_URL=...  SUPABASE_ANON_KEY=...   # the VITE_ values from .env.local
 export E2E_EMAIL=...  E2E_PASSWORD=...           # a test account
-bun run e2e
+bun run e2e --project=chromium         # Chromium only, as CI does
 ```
+
+`playwright.config.ts` also defines Firefox and WebKit projects. To run all three, install them
+too (`npx playwright install firefox webkit`) and run `bun run e2e` without `--project`.
 
 It starts its own fake Gemini, API (port 3100) and web app (port 5174), so it doesn't clash with
 `bun run dev`. See [ADR-0016](../adr/0016-e2e-fake-gemini.md).

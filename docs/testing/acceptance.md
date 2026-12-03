@@ -1,5 +1,14 @@
 # Acceptance Testing (`TS-7`)
 
+> **Update, 3 Dec 2026, at `fe2c460`:** This file is still the 2 Dec baseline recorded at `e8c7604`. No story has been re-run since, so every status in §D–§F is unchanged. What has changed on `main` since the baseline:
+> - PR #386 (DC-1) merged on 2 Dec, so `docs/user-stories.md` and `docs/use-cases.md` now exist on `main`. The §G.2 discrepancies (setup route, end-reason labels, keep-button label, admin metrics) are corrected in those documents.
+> - The "PR open" notes in §E now point at merged PRs: #368 (US-1.5), #370 and #371 (US-3.1), #388 (US-3.3), #377 (US-4.1, US-4.4), #376 (US-4.2, US-5.3), #380 (US-4.8), #367 (US-5.1), #378 and #386 (US-5.2), and #379 (US-5.8). They are merged to `main`; whether each is deployed has not been re-checked here.
+> - §E US-4.6 cites a cross-user check on `GET /api/insights/:userId`. That route was removed in FX-12 (PR #381); `GET /api/insights` takes no user ID and always returns the signed-in candidate's own plan.
+> - §G.1: the bullets for PRs #326, #376, #377, #378, #379 and #388, and the "Additional Open Hardening PRs" bullet, are resolved by those merges. The `US-5.7` (FR-32) bullet still holds: `/admin` shows no session durations or token costs. In the `US-5.6` (NFR-11) bullet, abandoned `LIVE` sessions are now swept (`FX-1`, PR #405), but the live 30-day purge still cannot be observed.
+> - §H: `US-X5`–`US-X8` have merged (PRs #383, #396, #390 and #326); see `docs/user-stories.md` §7.3.
+> - §I.7: every open PR it lists (#326, #376–#380, #386, #388) has merged, so that baseline decision is superseded.
+> - `US-5.9`: the recorded cause of its failure (PR #326 unmerged) no longer holds. #326 merged on 2 Dec and `App.tsx` now routes `/resume-match`. The story has not been re-run, so it stays **Fail** until it is.
+
 ## A. Purpose and Scope
 
 This document records the live-site acceptance test baseline and execution evidence for **TS-7** ([Issue #353](https://github.com/prayag-kachhia/AI-Interviewer/issues/353)) against the deployed **AI Interviewer** application (`https://ai-interviewer-it314.web.app/`).
