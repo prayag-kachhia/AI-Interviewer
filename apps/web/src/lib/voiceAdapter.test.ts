@@ -475,4 +475,142 @@ describe('BrowserWebSpeechVoiceAdapter', () => {
       vi.useRealTimers();
     }
   });
+
+  it('reports microphone permission failure on non-OverconstrainedError and covers recognition error/restart paths', async () => {
+    const getUserMedia = vi.fn().mockRejectedValueOnce(new Error('Permission denied'));
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia },
+      configurable: true,
+    });
+
+    const adapter = new BrowserWebSpeechVoiceAdapter();
+    const callbacks = makeCallbacks();
+    await adapter.connect('s-err', callbacks);
+
+    expect(callbacks.onError).toHaveBeenCalledWith(
+      expect.stringMatching(/Microphone permission was denied/i)
+    );
+
+    const recognition = MockSpeechRecognition.instances[0];
+    vi.mocked(callbacks.onError!).mockClear();
+
+    // Ignored normal recognition errors
+    recognition.onerror?.({ error: 'no-speech' });
+    recognition.onerror?.({ error: 'aborted' });
+    expect(callbacks.onError).not.toHaveBeenCalled();
+
+    // Surfaced fatal recognition errors
+    recognition.onerror?.({ error: 'not-allowed' });
+    recognition.onerror?.({ error: 'service-not-allowed' });
+    recognition.onerror?.({ error: 'network' });
+    recognition.onerror?.({ error: 'audio-capture' });
+    recognition.onerror?.({ error: 'language-not-supported' });
+    expect(callbacks.onError).toHaveBeenCalledTimes(5);
+
+    // onend auto-restarts while actively listening and swallows restart exceptions
+    await adapter.startListening();
+    recognition.start.mockImplementationOnce(() => {
+      throw new Error('already started');
+    });
+    recognition.onend?.();
+    expect(recognition.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles speakAiQuestion fallback timeout, speak throw, muted completion, and disconnect during pause', async () => {
+    vi.useFakeTimers();
+    try {
+      const synth = window.speechSynthesis as unknown as ReturnType<typeof makeMockSpeechSynthesis>;
+      synth.speak.mockImplementation(() => {});
+
+      const adapter = new BrowserWebSpeechVoiceAdapter();
+      const callbacks = makeCallbacks();
+      await adapter.connect('s-tts-edge', callbacks);
+
+      // Muted while AI finishes speaking via fallback timeout -> transitions to IDLE
+      adapter.setMuted(true);
+      const speak1 = adapter.speakAiQuestion('Hi.');
+      await vi.advanceTimersByTimeAsync(2200);
+      await speak1;
+      expect(synth.cancel).toHaveBeenCalled();
+      expect(callbacks.onStateChange).toHaveBeenLastCalledWith('IDLE');
+
+      // Unmuting resumes listening; finishCandidateTurn with no speech returns to LISTENING
+      adapter.setMuted(false);
+      expect(callbacks.onStateChange).toHaveBeenLastCalledWith('LISTENING');
+      adapter.finishCandidateTurn();
+      expect(callbacks.onStateChange).toHaveBeenLastCalledWith('LISTENING');
+
+      // sendText is a safe no-op
+      adapter.sendText('cue');
+
+      // speechSynthesis.speak throwing still settles cleanly
+      synth.speak.mockImplementationOnce(() => {
+        throw new Error('synth error');
+      });
+      await adapter.speakAiQuestion('Fallback question');
+
+      // Disconnecting while paused inside speakAiQuestion resolves without speaking
+      synth.speak.mockClear();
+      synth.setVoices([]);
+      const speakWhilePaused = adapter.speakAiQuestion('Wait then disconnect');
+      adapter.setPaused(true);
+      synth.setVoices([{ name: 'Voice' }]);
+      synth.emitVoicesChanged();
+      await Promise.resolve();
+      adapter.disconnect();
+      await speakWhilePaused;
+      expect(synth.speak).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('interrupts AI speech when startListening is called, times out voiceschanged, and samples audio levels', async () => {
+    vi.useFakeTimers();
+    try {
+      let rafCallback: FrameRequestCallback | undefined;
+      vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => {
+        rafCallback = cb;
+        return 7;
+      }));
+      const cancelRaf = vi.fn();
+      vi.stubGlobal('cancelAnimationFrame', cancelRaf);
+
+      const synth = window.speechSynthesis as unknown as ReturnType<typeof makeMockSpeechSynthesis>;
+      synth.setVoices([]);
+      synth.speak.mockImplementation(() => {});
+
+      const adapter = new BrowserWebSpeechVoiceAdapter();
+      const callbacks = makeCallbacks();
+      await adapter.connect('s-raf', callbacks);
+
+      // RAF tick emits audio level (0 when muted, normalized otherwise)
+      rafCallback?.(0);
+      expect(callbacks.onAudioLevel).toHaveBeenCalledWith(0);
+
+      // Empty voiceschanged followed by 250ms timeout warns once
+      const noVoicesPromise = adapter.speakAiQuestion('No voices arrive');
+      synth.emitVoicesChanged(); // still empty -> ignored
+      await vi.advanceTimersByTimeAsync(250);
+      await noVoicesPromise;
+      expect(callbacks.onError).toHaveBeenCalledWith(expect.stringMatching(/no browser speaking voices/i));
+
+      // startListening interrupts active AI speech
+      synth.setVoices([{ name: 'English Voice' }]);
+      const speaking = adapter.speakAiQuestion('Longer AI question');
+      await vi.waitFor(() => expect(synth.speak).toHaveBeenCalledTimes(1));
+      await adapter.startListening();
+      expect(synth.cancel).toHaveBeenCalled();
+      MockUtterance.instances[MockUtterance.instances.length - 1]?.onend?.();
+      await speaking;
+
+      // disconnect cancels animation frame and handles close() error gracefully
+      adapter.disconnect();
+      // Calling startListening after disconnect is a no-op
+      await adapter.startListening();
+      expect(cancelRaf).toHaveBeenCalledWith(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
