@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
 import { getStaySignedIn, clearAuthStorage, STAY_SIGNED_IN_KEY } from '../lib/authStorage';
+import * as api from '../lib/api';
 
 const mockGetSession = vi.fn();
 const mockOnAuthStateChange = vi.fn();
@@ -12,6 +13,12 @@ const mockLinkIdentity = vi.fn();
 const mockGetUserIdentities = vi.fn();
 const mockGetUser = vi.fn();
 const mockSignOut = vi.fn();
+const mockSignInWithPassword = vi.fn();
+const mockSignUp = vi.fn();
+const mockResetPasswordForEmail = vi.fn();
+const mockUpdateUser = vi.fn();
+const mockVerifyOtp = vi.fn();
+const mockResend = vi.fn();
 
 let mockIsSupabaseConfigured = true;
 
@@ -28,6 +35,12 @@ vi.mock('../lib/supabase', () => ({
       getUserIdentities: () => mockGetUserIdentities(),
       getUser: () => mockGetUser(),
       signOut: () => mockSignOut(),
+      signInWithPassword: (params: any) => mockSignInWithPassword(params),
+      signUp: (params: any) => mockSignUp(params),
+      resetPasswordForEmail: (email: string, opts: any) => mockResetPasswordForEmail(email, opts),
+      updateUser: (params: any) => mockUpdateUser(params),
+      verifyOtp: (params: any) => mockVerifyOtp(params),
+      resend: (params: any) => mockResend(params),
     },
   },
 }));
@@ -252,6 +265,297 @@ describe('AuthContext - GitHub OAuth and Identity Linking', () => {
       const secondRef = result.current.refreshIdentities;
 
       expect(firstRef).toBe(secondRef);
+    });
+
+    it('falls back to supabase.auth.getUser when getUserIdentities fails and handles unconfigured/error cases', async () => {
+      mockIsSupabaseConfigured = false;
+      const unconf = renderHook(() => useAuth(), { wrapper });
+      expect(await unconf.result.current.refreshIdentities()).toEqual([]);
+
+      mockIsSupabaseConfigured = true;
+      mockGetSession.mockResolvedValue({
+        data: { session: { user: { id: 'u1', email: 'u@example.com' } } },
+        error: null,
+      });
+      mockGetUserIdentities.mockResolvedValue({ data: null, error: { message: 'not supported' } });
+      mockGetUser.mockResolvedValue({
+        data: {
+          user: {
+            identities: [{ id: 'gh1', provider: 'github', identity_data: { user_name: 'ghuser' } }],
+          },
+        },
+        error: null,
+      });
+
+      const { result } = renderHook(() => useAuth(), { wrapper });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      let ids: any[] = [];
+      await act(async () => {
+        ids = await result.current.refreshIdentities();
+      });
+      expect(ids).toHaveLength(1);
+      expect(result.current.user?.githubUsername).toBe('ghuser');
+
+      // Swallows thrown error and returns []
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockGetUserIdentities.mockRejectedValueOnce(new Error('network'));
+      await act(async () => {
+        ids = await result.current.refreshIdentities();
+      });
+      expect(ids).toEqual([]);
+      expect(warnSpy).toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+  });
+
+  describe('AuthContext full auth flows and state listener', () => {
+    beforeEach(() => {
+      vi.mocked(api.getMe).mockResolvedValue({
+        success: true,
+        data: { id: 'u1', email: 'test@example.com', name: 'Test User', isAdmin: true },
+      });
+      vi.mocked(api.deleteUserAccount).mockResolvedValue({
+        success: true,
+        message: 'Account deleted successfully',
+      });
+      mockSignOut.mockResolvedValue({ error: null });
+    });
+
+    it('handles onAuthStateChange SIGNED_IN, user switch, SIGNED_OUT, and unsubscribe on unmount', async () => {
+      let authCallback: ((event: string, session: any) => void) | null = null;
+      const unsubscribe = vi.fn();
+      mockOnAuthStateChange.mockImplementation((cb: any) => {
+        authCallback = cb;
+        return { data: { subscription: { unsubscribe } } };
+      });
+
+      const { result, unmount } = renderHook(() => useAuth(), { wrapper });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      await act(async () => {
+        authCallback?.('SIGNED_IN', {
+          user: { id: 'u1', email: 'u1@example.com', user_metadata: { name: 'User One' } },
+        });
+        await Promise.resolve();
+      });
+      expect(result.current.user?.id).toBe('u1');
+      expect(result.current.user?.isAdmin).toBe(true);
+
+      // Switching to another user resets sync cache and re-syncs
+      vi.mocked(api.getMe).mockResolvedValueOnce({
+        success: true,
+        data: { id: 'u2', email: 'u2@example.com', name: 'User Two', isAdmin: false },
+      });
+      await act(async () => {
+        authCallback?.('USER_UPDATED', {
+          user: { id: 'u2', email: 'u2@example.com', user_metadata: {} },
+        });
+        await Promise.resolve();
+      });
+      expect(result.current.user?.id).toBe('u2');
+
+      localStorage.setItem('selectedRole', 'backend');
+      sessionStorage.setItem('selectedRole', 'backend');
+      await act(async () => {
+        authCallback?.('SIGNED_OUT', null);
+      });
+      expect(result.current.user).toBeNull();
+      expect(localStorage.getItem('selectedRole')).toBeNull();
+      expect(sessionStorage.getItem('selectedRole')).toBeNull();
+
+      unmount();
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('covers signIn branches: unconfigured, unconfirmed email, missing session, success, and exception', async () => {
+      mockIsSupabaseConfigured = false;
+      const unconf = renderHook(() => useAuth(), { wrapper });
+      expect((await unconf.result.current.signIn('a@b.com', 'pw')).success).toBe(false);
+
+      mockIsSupabaseConfigured = true;
+      const { result } = renderHook(() => useAuth(), { wrapper });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      mockSignInWithPassword.mockResolvedValueOnce({
+        data: { user: null, session: null },
+        error: { message: 'Email not confirmed' },
+      });
+      let res = await result.current.signIn('User@Example.com', 'pw', true);
+      expect(res).toMatchObject({ success: false, needsVerification: true, email: 'user@example.com' });
+
+      mockSignInWithPassword.mockResolvedValueOnce({
+        data: { user: null, session: null },
+        error: { message: 'Invalid login credentials' },
+      });
+      res = await result.current.signIn('user@example.com', 'wrong');
+      expect(res).toMatchObject({ success: false, needsVerification: false, message: 'Invalid login credentials' });
+
+      mockSignInWithPassword.mockResolvedValueOnce({
+        data: { user: null, session: null },
+        error: null,
+      });
+      res = await result.current.signIn('user@example.com', 'pw');
+      expect(res.message).toContain('no active session');
+
+      mockSignInWithPassword.mockRejectedValueOnce(new Error('Sign-in crashed'));
+      res = await result.current.signIn('user@example.com', 'pw');
+      expect(res).toEqual({ success: false, message: 'Sign-in crashed' });
+
+      mockSignInWithPassword.mockResolvedValueOnce({
+        data: { user: { id: 'u1', email: 'user@example.com' }, session: { access_token: 't' } },
+        error: null,
+      });
+      await act(async () => {
+        res = await result.current.signIn('user@example.com', 'pw');
+      });
+      expect(res).toEqual({ success: true });
+      expect(result.current.user?.id).toBe('u1');
+    });
+
+    it('covers signUp branches: unconfigured, already registered, anti-enum, no session, profile sync fail, success, and throw', async () => {
+      mockIsSupabaseConfigured = false;
+      const unconf = renderHook(() => useAuth(), { wrapper });
+      expect((await unconf.result.current.signUp('Jane', 'j@b.com', 'pw')).success).toBe(false);
+
+      mockIsSupabaseConfigured = true;
+      const { result } = renderHook(() => useAuth(), { wrapper });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      mockSignUp.mockResolvedValueOnce({ data: { user: null, session: null }, error: { message: 'User already registered' } });
+      expect(await result.current.signUp('Jane', 'j@b.com', 'pw')).toMatchObject({ success: true, needsVerification: true });
+
+      mockSignUp.mockResolvedValueOnce({ data: { user: null, session: null }, error: { message: 'Password too short' } });
+      expect(await result.current.signUp('Jane', 'j@b.com', 'pw')).toEqual({ success: false, message: 'Password too short' });
+
+      mockSignUp.mockResolvedValueOnce({ data: { user: { id: 'u1', identities: [] }, session: null }, error: null });
+      expect(await result.current.signUp('Jane', 'j@b.com', 'pw')).toMatchObject({ success: true, needsVerification: true });
+
+      mockSignUp.mockResolvedValueOnce({ data: { user: null, session: null }, error: null });
+      expect(await result.current.signUp('Jane', 'j@b.com', 'pw')).toEqual({ success: false, message: 'Registration failed.' });
+
+      mockSignUp.mockResolvedValueOnce({ data: { user: { id: 'u1', identities: [{}] }, session: null }, error: null });
+      expect(await result.current.signUp('Jane', 'j@b.com', 'pw')).toMatchObject({ success: true, needsVerification: true });
+
+      // Session exists, but getMe returns success: false -> signs out
+      vi.mocked(api.getMe).mockResolvedValueOnce({ success: false, data: null });
+      mockSignUp.mockResolvedValueOnce({ data: { user: { id: 'u1', identities: [{}] }, session: { access_token: 't' } }, error: null });
+      const syncFailRes = await result.current.signUp('Jane', 'j@b.com', 'pw');
+      expect(syncFailRes.success).toBe(false);
+      expect(mockSignOut).toHaveBeenCalled();
+
+      // Session exists & getMe succeeds
+      vi.mocked(api.getMe).mockResolvedValueOnce({ success: true, data: { id: 'u1', email: 'j@b.com', name: 'Jane' } });
+      mockSignUp.mockResolvedValueOnce({ data: { user: { id: 'u1', identities: [{}] }, session: { access_token: 't' } }, error: null });
+      let okRes: any;
+      await act(async () => {
+        okRes = await result.current.signUp('Jane', 'j@b.com', 'pw');
+      });
+      expect(okRes).toEqual({ success: true });
+
+      mockSignUp.mockRejectedValueOnce(new Error('Network down'));
+      expect(await result.current.signUp('Jane', 'j@b.com', 'pw')).toEqual({ success: false, message: 'Network down' });
+    });
+
+    it('covers signInWithGoogle, signInWithGitHub throw, linkGitHubIdentity throw, signOut, and deleteAccount', async () => {
+      mockIsSupabaseConfigured = false;
+      const unconf = renderHook(() => useAuth(), { wrapper });
+      expect((await unconf.result.current.signInWithGoogle()).success).toBe(false);
+      expect((await unconf.result.current.linkGitHubIdentity()).success).toBe(false);
+
+      mockIsSupabaseConfigured = true;
+      const { result } = renderHook(() => useAuth(), { wrapper });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      expect(await result.current.signInWithGoogle(true)).toEqual({ success: true });
+      mockSignInWithOAuth.mockResolvedValueOnce({ error: { message: 'Google disabled' } });
+      expect(await result.current.signInWithGoogle()).toEqual({ success: false, message: 'Google disabled' });
+      mockSignInWithOAuth.mockRejectedValueOnce(new Error('OAuth crash'));
+      expect(await result.current.signInWithGoogle()).toEqual({ success: false, message: 'OAuth crash' });
+
+      mockSignInWithOAuth.mockRejectedValueOnce(new Error('GH crash'));
+      expect(await result.current.signInWithGitHub()).toEqual({ success: false, message: 'GH crash' });
+
+      mockGetSession.mockRejectedValueOnce(new Error('Session crash'));
+      expect(await result.current.linkGitHubIdentity()).toEqual({ success: false, message: 'Session crash' });
+
+      // signOut catches errors
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockSignOut.mockRejectedValueOnce(new Error('SignOut failed'));
+      await act(async () => {
+        await result.current.signOut();
+      });
+      expect(result.current.user).toBeNull();
+
+      // deleteAccount catches onDeleted throw and API error
+      const onDeleted = vi.fn(() => {
+        throw new Error('nav failed');
+      });
+      let delRes: any;
+      await act(async () => {
+        delRes = await result.current.deleteAccount(onDeleted);
+      });
+      expect(delRes.success).toBe(true);
+
+      vi.mocked(api.deleteUserAccount).mockRejectedValueOnce({ response: { data: { message: 'Cannot delete' } } });
+      expect(await result.current.deleteAccount()).toEqual({ success: false, message: 'Cannot delete' });
+      errSpy.mockRestore();
+    });
+
+    it('covers resetPasswordForEmail, updatePassword, verifyOtp, and resendOtp', async () => {
+      mockIsSupabaseConfigured = false;
+      const unconf = renderHook(() => useAuth(), { wrapper });
+      expect((await unconf.result.current.resetPasswordForEmail('a@b.com')).success).toBe(false);
+      expect((await unconf.result.current.updatePassword('newpw')).success).toBe(false);
+      expect((await unconf.result.current.verifyOtp('a@b.com', '123456')).success).toBe(false);
+      expect((await unconf.result.current.resendOtp('a@b.com')).success).toBe(false);
+
+      mockIsSupabaseConfigured = true;
+      const { result } = renderHook(() => useAuth(), { wrapper });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      // resetPasswordForEmail
+      mockResetPasswordForEmail.mockResolvedValueOnce({ error: null });
+      expect((await result.current.resetPasswordForEmail('A@B.com')).success).toBe(true);
+      mockResetPasswordForEmail.mockResolvedValueOnce({ error: { message: 'Rate limited' } });
+      expect(await result.current.resetPasswordForEmail('a@b.com')).toEqual({ success: false, message: 'Rate limited' });
+      mockResetPasswordForEmail.mockRejectedValueOnce(new Error('Reset fail'));
+      expect(await result.current.resetPasswordForEmail('a@b.com')).toEqual({ success: false, message: 'Reset fail' });
+
+      // updatePassword
+      mockUpdateUser.mockResolvedValueOnce({ data: { user: { id: 'u1' } }, error: null });
+      expect((await result.current.updatePassword('Strong1!')).success).toBe(true);
+      mockUpdateUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+      expect(await result.current.updatePassword('Strong1!')).toEqual({ success: false, message: 'Failed to update password.' });
+      mockUpdateUser.mockResolvedValueOnce({ data: { user: null }, error: { message: 'Same password' } });
+      expect(await result.current.updatePassword('Strong1!')).toEqual({ success: false, message: 'Same password' });
+      mockUpdateUser.mockRejectedValueOnce(new Error('Update crash'));
+      expect(await result.current.updatePassword('Strong1!')).toEqual({ success: false, message: 'Update crash' });
+
+      // verifyOtp
+      mockVerifyOtp.mockResolvedValueOnce({ data: { user: null, session: null }, error: { message: 'Expired' } });
+      expect(await result.current.verifyOtp('a@b.com', '123456')).toEqual({ success: false, message: 'Expired' });
+      mockVerifyOtp.mockResolvedValueOnce({ data: { user: { id: 'u1' }, session: null }, error: null });
+      expect((await result.current.verifyOtp('a@b.com', '123456')).success).toBe(false);
+      mockVerifyOtp.mockRejectedValueOnce(new Error('OTP crash'));
+      expect(await result.current.verifyOtp('a@b.com', '123456')).toEqual({ success: false, message: 'OTP crash' });
+      mockVerifyOtp.mockResolvedValueOnce({
+        data: { user: { id: 'u1', email: 'a@b.com' }, session: { access_token: 'tok' } },
+        error: null,
+      });
+      await act(async () => {
+        expect(await result.current.verifyOtp('a@b.com', '123456')).toEqual({ success: true });
+      });
+
+      // resendOtp
+      mockResend.mockResolvedValueOnce({ error: null });
+      expect((await result.current.resendOtp('a@b.com')).success).toBe(true);
+      mockResend.mockResolvedValueOnce({ error: { message: 'Already confirmed' } });
+      expect((await result.current.resendOtp('a@b.com')).success).toBe(true);
+      mockResend.mockResolvedValueOnce({ error: { message: 'Too many requests' } });
+      expect(await result.current.resendOtp('a@b.com')).toEqual({ success: false, message: 'Too many requests' });
+      mockResend.mockRejectedValueOnce(new Error('Resend crash'));
+      expect(await result.current.resendOtp('a@b.com')).toEqual({ success: false, message: 'Resend crash' });
     });
   });
 });
