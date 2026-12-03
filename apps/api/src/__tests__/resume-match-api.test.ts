@@ -6,6 +6,7 @@ import {
   matchResumeWithJobDescription,
   buildResumeMatchPrompt,
   MAX_RESUME_TEXT_LENGTH,
+  DEFAULT_RESUME_MATCH_TIMEOUT_MS,
 } from '../services/resume-match.service';
 import { calculateResumeMatchOverallScore } from '@interview/contracts';
 
@@ -324,6 +325,32 @@ describe('RJ-15 — Resume Match: Gemini Grading and API (FR-34, Issue #293)', (
         .split('\n<<<END_CANDIDATE_RESUME_DATA>>>')[0];
 
       expect(extractedPortion.length).toBe(MAX_RESUME_TEXT_LENGTH);
+    });
+
+    it('applies DEFAULT_RESUME_MATCH_TIMEOUT_MS (30_000 ms) to Gemini client and AbortSignal by default', async () => {
+      expect(DEFAULT_RESUME_MATCH_TIMEOUT_MS).toBe(30_000);
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+      const { GoogleGenAI } = await import('@google/genai');
+
+      try {
+        const result = await matchResumeWithJobDescription(
+          {
+            extractedText: ownedResume.extractedText,
+            parsedProfile: ownedResume.parsedProfile,
+          },
+          'Looking for a Senior TypeScript engineer.'
+        );
+
+        expect(result.source).toBe('ai');
+        expect(GoogleGenAI).toHaveBeenCalledWith(
+          expect.objectContaining({
+            httpOptions: { timeout: 30_000 },
+          })
+        );
+        expect(timeoutSpy).toHaveBeenCalledWith(30_000);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
     });
   });
 

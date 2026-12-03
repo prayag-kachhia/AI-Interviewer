@@ -708,7 +708,7 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
     });
   });
 
-  describe('POST /api/sessions/:id/turns & GET /api/sessions/:id/turns (LS4)', () => {
+  describe('POST /api/sessions/:id/turns (LS4)', () => {
     // TEST 5: turn can be stored for own live session
     it('TEST 5: stores a turn for the authenticated user\'s own live session', async () => {
       const startedAt = new Date(Date.now() - 30_000); // session live for ~30s
@@ -743,7 +743,7 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
     });
 
     // TEST 6: turn from another user's session is rejected
-    it('TEST 6: rejects posting or listing turns for another user\'s session with 404', async () => {
+    it('TEST 6: rejects posting turns or fetching another user\'s session with 404', async () => {
       (prisma.session.findFirst as any).mockResolvedValueOnce(null);
 
       const res = await request(app)
@@ -755,10 +755,10 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
       expect(prisma.turn.create).not.toHaveBeenCalled();
 
       (prisma.session.findFirst as any).mockResolvedValueOnce(null);
-      const getTurnsRes = await request(app)
-        .get('/api/sessions/not-mine/turns')
+      const getSessionRes = await request(app)
+        .get('/api/sessions/not-mine')
         .set('Authorization', authHeader());
-      expect(getTurnsRes.status).toBe(404);
+      expect(getSessionRes.status).toBe(404);
     });
 
     // TEST 7: server assigns the timestamp
@@ -875,6 +875,59 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
         expect(res.body.message).toContain('latencyMs must be an integer between 0 and 60000');
       }
       expect(prisma.turn.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects speaker AI on POST /turns when session is in typed mode (FX-15)', async () => {
+      (prisma.session.findFirst as any).mockResolvedValueOnce({
+        id: 'sess-typed-1',
+        userId: AUTH_USER.id,
+        role: 'software-engineer',
+        mode: 'typed',
+        status: 'LIVE',
+        startedAt: new Date(Date.now() - 30_000),
+        endedAt: null,
+      });
+
+      const res = await request(app)
+        .post('/api/sessions/sess-typed-1/turns')
+        .set('Authorization', authHeader())
+        .send({ speaker: 'AI', text: 'Forged AI question in typed mode' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toContain('AI turns cannot be submitted directly in typed mode');
+      expect(prisma.turn.create).not.toHaveBeenCalled();
+    });
+
+    it('allows speaker CANDIDATE on POST /turns in typed mode (FX-15)', async () => {
+      (prisma.session.findFirst as any).mockResolvedValueOnce({
+        id: 'sess-typed-1',
+        userId: AUTH_USER.id,
+        role: 'software-engineer',
+        mode: 'typed',
+        status: 'LIVE',
+        startedAt: new Date(Date.now() - 30_000),
+        endedAt: null,
+      });
+      (prisma.turn.count as any).mockResolvedValueOnce(1);
+      (prisma.turn.create as any).mockResolvedValueOnce({
+        id: 'turn-typed-cand',
+        sessionId: 'sess-typed-1',
+        speaker: 'CANDIDATE',
+        text: 'Typed candidate answer.',
+        timestampSec: 30,
+        turnIndex: 2,
+        createdAt: new Date(),
+      });
+
+      const res = await request(app)
+        .post('/api/sessions/sess-typed-1/turns')
+        .set('Authorization', authHeader())
+        .send({ speaker: 'CANDIDATE', text: 'Typed candidate answer.' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.speaker).toBe('CANDIDATE');
     });
   });
 

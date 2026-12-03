@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { getVoiceToken } from './api';
 import {
   base64Decode,
@@ -14,6 +15,22 @@ const LIVE_URL =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const MAX_RECONNECTS = 3;
 const RECONNECT_DELAY_MS = 2500;
+/** Normalized RMS amplitude threshold above which a 16-bit PCM mic frame counts as candidate speech. */
+export const SPEECH_RMS_THRESHOLD = 0.02;
+
+/** Returns normalized RMS amplitude [0, 1] of a 16-bit signed little-endian PCM frame. */
+export function pcm16Rms(buffer: ArrayBuffer): number {
+  const sampleCount = Math.floor(buffer.byteLength / 2);
+  if (sampleCount === 0) return 0;
+  const view = new DataView(buffer);
+  let sumSq = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    const int16 = view.getInt16(i * 2, true);
+    const norm = int16 < 0 ? int16 / 32768 : int16 / 32767;
+    sumSq += norm * norm;
+  }
+  return Math.sqrt(sumSq / sampleCount);
+}
 
 // Kept in sessionStorage so a page reload can resume the same Gemini session.
 const resumptionKey = (sessionId: string) => `gemini_resumption_${sessionId}`;
@@ -53,24 +70,29 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
   private animationFrameId: number | null = null;
 
   private isMuted = false;
+  private isPaused = false;
+  private suspendedOutOnPause = false;
   private isDeliberateClose = false;
   private isSessionClosed = false;
+  private isAiTurnActive = false;
   private turnCompletePendingPlayback = false;
   private accumulator: TranscriptAccumulator | null = null;
   private resumptionHandle: string | null = null;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastCandidateInputTime: number | null = null;
+  private lastCandidateSpeechTime: number | null = null;
   private hasRecordedAiAudioForTurn = false;
 
   async connect(sessionId: string, callbacks: VoiceAdapterCallbacks): Promise<void> {
     this.cleanupAudioAndSocket();
     this.sessionId = sessionId;
     this.callbacks = callbacks;
+    this.isPaused = false;
     this.isDeliberateClose = false;
     this.isSessionClosed = false;
+    this.isAiTurnActive = false;
     this.reconnectAttempts = 0;
-    this.lastCandidateInputTime = null;
+    this.lastCandidateSpeechTime = null;
     this.hasRecordedAiAudioForTurn = false;
     this.accumulator = new TranscriptAccumulator({
       onTurn: (turn) => {
@@ -105,7 +127,15 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
         token = await getVoiceToken(this.sessionId);
       } catch (err) {
         if (this.abandoned()) return;
-        const msg = err instanceof Error ? err.message : String(err);
+        const serverMsg = axios.isAxiosError<{ message?: unknown }>(err)
+          ? err.response?.data?.message
+          : undefined;
+        const msg =
+          typeof serverMsg === 'string' && serverMsg.trim()
+            ? serverMsg
+            : err instanceof Error
+              ? err.message
+              : String(err);
         // If already reconnecting after a network drop (e.g. Wi-Fi off), keep retrying instead of aborting.
         if (this.reconnectAttempts > 0) {
           this.onDropped(msg);
@@ -129,7 +159,12 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
         }
       });
       this.playbackQueue = playbackQueue;
-      if (audioOutCtx.state === 'suspended') {
+      if (this.isPaused) {
+        if (audioOutCtx.state === 'running') {
+          this.suspendedOutOnPause = true;
+          void Promise.resolve(audioOutCtx.suspend?.()).catch(() => {});
+        }
+      } else if (audioOutCtx.state === 'suspended') {
         await audioOutCtx.resume();
         if (this.abandoned()) return;
       }
@@ -163,6 +198,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
         }
       }
       this.micStream = micStream;
+      this.updateMicTrackState();
       if (this.abandoned()) return;
 
       const ws = new WebSocket(`${LIVE_URL}?access_token=${token}`);
@@ -233,12 +269,12 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
 
     // FR-14: the candidate spoke over the interviewer, so cut its audio off and flush the partial AI turn.
     if (serverContent.interrupted) {
+      this.isAiTurnActive = false;
       this.turnCompletePendingPlayback = false;
       this.playbackQueue?.stop();
       this.accumulator?.flushTurn();
       this.hasRecordedAiAudioForTurn = false;
       if (serverContent.inputTranscription?.text) {
-        this.lastCandidateInputTime = Date.now();
         this.accumulator?.handleChunk('CANDIDATE', serverContent.inputTranscription.text);
       }
       this.callbacks?.onStateChange('LISTENING');
@@ -247,17 +283,16 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
 
     if (serverContent.inputTranscription?.text) {
       this.turnCompletePendingPlayback = false;
-      this.lastCandidateInputTime = Date.now();
-      this.hasRecordedAiAudioForTurn = false;
       this.accumulator?.handleChunk('CANDIDATE', serverContent.inputTranscription.text);
       this.callbacks?.onStateChange('LISTENING');
     }
 
     if (serverContent.modelTurn?.parts) {
+      this.isAiTurnActive = true;
       this.turnCompletePendingPlayback = false;
       this.callbacks?.onStateChange('AI_SPEAKING');
 
-      // VI-7 (NFR-01): Time from end of candidate's turn to first AI audio chunk
+      // FX-6 / VI-7 (NFR-01): Time from last spoken mic frame to first AI audio chunk
       if (!this.hasRecordedAiAudioForTurn) {
         const hasAudio = serverContent.modelTurn.parts.some((p) => Boolean(p.inlineData?.data));
         if (hasAudio) {
@@ -265,10 +300,10 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
           // Flush the candidate turn first if still buffered
           this.accumulator?.flushIfSpeaker('CANDIDATE');
 
-          if (this.lastCandidateInputTime !== null) {
-            const latencyMs = Math.max(0, Math.round(Date.now() - this.lastCandidateInputTime));
+          if (this.lastCandidateSpeechTime !== null) {
+            const latencyMs = Math.max(0, Math.round(Date.now() - this.lastCandidateSpeechTime));
             this.accumulator?.setTurnLatency(latencyMs);
-            this.lastCandidateInputTime = null;
+            this.lastCandidateSpeechTime = null;
           }
         }
       }
@@ -285,6 +320,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
     }
 
     if (serverContent.turnComplete) {
+      this.isAiTurnActive = false;
       this.accumulator?.flushTurn();
       this.hasRecordedAiAudioForTurn = false;
       if ((this.playbackQueue?.pendingCount ?? 0) > 0) {
@@ -321,7 +357,11 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
     const workletNode = new AudioWorkletNode(audioInCtx, PCM_CAPTURE_PROCESSOR);
     this.workletNode = workletNode;
     workletNode.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-      if (this.isMuted || ws.readyState !== WebSocket.OPEN) return;
+      if (this.isMuted || this.isPaused || ws.readyState !== WebSocket.OPEN) return;
+      if (!this.isAiTurnActive && !this.turnCompletePendingPlayback && pcm16Rms(e.data) >= SPEECH_RMS_THRESHOLD) {
+        this.lastCandidateSpeechTime = Date.now();
+        this.hasRecordedAiAudioForTurn = false;
+      }
       ws.send(
         JSON.stringify({
           realtimeInput: { audio: { data: base64Encode(e.data), mimeType: 'audio/pcm;rate=16000' } },
@@ -335,7 +375,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
 
     const levels = new Uint8Array(analyser.frequencyBinCount);
     const updateLevel = () => {
-      if (this.isMuted) {
+      if (this.isMuted || this.isPaused) {
         this.callbacks?.onAudioLevel?.(0);
       } else {
         analyser.getByteFrequencyData(levels);
@@ -396,6 +436,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
       console.warn('[geminiLiveAdapter] Cannot sendText: WebSocket is not open');
       return;
     }
+    this.lastCandidateSpeechTime = null;
     this.ws.send(
       JSON.stringify({
         clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: true },
@@ -404,9 +445,49 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
   }
 
   setMuted(muted: boolean): void {
+    const wasStreaming = !this.isMuted && !this.isPaused;
     this.isMuted = muted;
-    if (muted) {
+    this.updateMicTrackState();
+    this.notifyAudioStreamPausedIfNeeded(wasStreaming);
+    if (muted || this.isPaused) {
       this.callbacks?.onAudioLevel?.(0);
+    }
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.isPaused === paused) return;
+    const wasStreaming = !this.isMuted && !this.isPaused;
+    this.isPaused = paused;
+    this.updateMicTrackState();
+    this.notifyAudioStreamPausedIfNeeded(wasStreaming);
+
+    if (paused) {
+      this.callbacks?.onAudioLevel?.(0);
+      if (this.audioOutCtx && this.audioOutCtx.state === 'running') {
+        this.suspendedOutOnPause = true;
+        void Promise.resolve(this.audioOutCtx.suspend?.()).catch(() => {});
+      }
+    } else if (!this.isDeliberateClose) {
+      if (this.audioOutCtx && (this.audioOutCtx.state === 'suspended' || this.suspendedOutOnPause)) {
+        this.suspendedOutOnPause = false;
+        void Promise.resolve(this.audioOutCtx.resume?.()).catch(() => {});
+      }
+    }
+  }
+
+  private updateMicTrackState(): void {
+    const enabled = !this.isMuted && !this.isPaused;
+    const tracks = this.micStream?.getAudioTracks?.() ?? this.micStream?.getTracks?.() ?? [];
+    tracks.forEach((track) => {
+      track.enabled = enabled;
+    });
+  }
+
+  private notifyAudioStreamPausedIfNeeded(wasStreaming: boolean): void {
+    const isStreaming = !this.isMuted && !this.isPaused;
+    if (wasStreaming && !isStreaming && this.workletNode && this.ws?.readyState === WebSocket.OPEN) {
+      // Flush cached server VAD audio when streaming pauses so VAD behaves cleanly when audio resumes.
+      this.ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
     }
   }
 
@@ -417,6 +498,8 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
       this.isSessionClosed = true;
       this.accumulator?.reset();
     }
+    this.isPaused = false;
+    this.suspendedOutOnPause = false;
     this.isDeliberateClose = true;
     this.reconnectAttempts = 0;
     this.resumptionHandle = null;
@@ -436,6 +519,7 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;
     }
+    this.isAiTurnActive = false;
     this.turnCompletePendingPlayback = false;
     this.playbackQueue?.stop();
     this.playbackQueue = null;
@@ -464,7 +548,8 @@ export class GeminiLiveVoiceAdapter implements VoiceSessionAdapter {
     }
 
     this.callbacks?.onAudioLevel?.(0);
-    this.lastCandidateInputTime = null;
+    this.suspendedOutOnPause = false;
+    this.lastCandidateSpeechTime = null;
     this.hasRecordedAiAudioForTurn = false;
   }
 }
