@@ -26,11 +26,11 @@ Per-function statement and branch counts below are sliced directly from the gene
 | 1 | `isTransientError` | `apps/api/src/services/job-queue.service.ts:356-380` | 5 | 5 | `100.00%` (`11/11`) | `100.00%` (`19/19`) |
 | 2 | `calculateRateLimitRetryAt` | `apps/api/src/services/job-queue.service.ts:334-345` | 2 | 2 | `100.00%` (`4/4`) | `100.00%` (`6/6`) |
 | 3 | `endSession` | `apps/api/src/services/session.service.ts:449-500` | 6 | 6 | `100.00%` (`12/12`) | `100.00%` (`12/12`) |
-| 4 | `addTurn` | `apps/api/src/services/session.service.ts:365-442` | 14 | 14 (13 feasible) | `96.15%` (`25/26`)* | `100.00%` (`27/27`) |
+| 4 | `addTurn` | `apps/api/src/services/session.service.ts:365-442` | 14 | 14 (13 feasible) | `100.00%` (`25/25`)* | `100.00%` (`27/27`) |
 | 5 | `evaluateTranscript` (result validation) | `apps/api/src/services/evaluator.service.ts:307-452` (CFG: `L324-L446`) | 23 | 23 | `100.00%` (`73/73`) | `100.00%` (`66/66`) |
 | 6 | `calculateResumeMatchOverallScore` | `packages/contracts/src/index.ts:449-511` | 9 | 9 | `100.00%` (`30/30`) | `100.00%` (`17/17`) |
 
-\* In `addTurn`, line 440 (`throw new Error('Failed to record turn after retrying on unique-index conflict')`) cannot run: on the final iteration (`attempt === MAX_RETRIES - 1`) the catch block rethrows the Prisma error on line 436 instead of continuing, so the loop never exits normally. It is the infeasible path P10 in section 4, and no test can cover it without changing `session.service.ts`. All `25` reachable statements and all `27/27` branch arms are covered.
+\* In `addTurn`, line 440 (`throw new Error('Failed to record turn after retrying on unique-index conflict')`) cannot run: on the final iteration (`attempt === MAX_RETRIES - 1`) the catch block rethrows the Prisma error on line 436 instead of continuing, so the loop never exits normally. It is the infeasible path P10 in section 4, so no test can cover it. On 3 Dec it was marked with a one-line `/* v8 ignore next */` hint that explains why (listed in [coverage.md](coverage.md)), and the measurement now counts `25/25` statements; before the hint it was `25/26` (`96.15%`). All `27/27` branch arms are covered.
 
 ---
 
@@ -166,7 +166,7 @@ flowchart TD
 ## 4. `addTurn` (Row Lock, Session State, Typed-Mode Integrity & Concurrency Retry)
 
 - **Source:** [`apps/api/src/services/session.service.ts`](../../apps/api/src/services/session.service.ts#L365-L442)
-- **Measured Coverage:** Statements `25/26` (`96.15%`; all `25` reachable statements covered, see P10), Branches `27/27` (`100.00%`)
+- **Measured Coverage:** Statements `25/25` (`100.00%`; the unreachable line 440 is excluded by a documented ignore hint, see P10), Branches `27/27` (`100.00%`)
 - **Helpers it calls** (same file, same run): `lockOwnedSessionForTurn` (`L318-L344`) Statements `8/8`, Branches `6/6`; `runInTurnTransaction` (`L346-L353`) Statements `4/4`, Branches `2/2`; `assertSessionActive` (`L99-L110`) Statements `4/4`, Branches `6/6`
 
 Since #405, `addTurn` checks the text length and then does everything else inside `prisma.$transaction` (`runInTurnTransaction`). It locks the session row with `SELECT ... FOR UPDATE` (`lockOwnedSessionForTurn`, which falls back to `findFirst` on a client without `$queryRaw`), so a turn cannot be written after `endSession` or the expiry sweep has ended the session. The outcomes of the two helpers that can throw are drawn as decisions: no owned row (`D2`, `NotFoundError`), not `LIVE` (`D3`, `SessionEndedError`) and past the time limit (`D4`, `SessionExpiredError`). The transaction and `$queryRaw` fallbacks inside the helpers do not change what `addTurn` does, so they stay inside the `D2` node; their arms are covered (helper figures above). `latencyMs ?? null` only picks the stored value, so it is not drawn either; its arms are in the branch count.
