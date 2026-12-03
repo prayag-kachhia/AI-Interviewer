@@ -47,7 +47,7 @@ Build a working **walking skeleton** end to end: a candidate signs in, picks an 
 | **#31** | 2026-09-29 | Prayag Kachhia | Contributor name typo fix |
 | **#55** | 2026-10-15 | Prakriti Pandey | Added Sprint 1 user and developer guide (`docs/archive/Sprint1_Documentation.md`) |
 | **#58** | 2026-10-25 | Prayag Kachhia, Rahi Narodia, Ved Patel, Vishwa Prajapati, Praneel Sharma | Backfilled teammates' original Sprint 1 commits into `main` history |
-| **#64** | 2026-10-25 | Vishwa Prajapati | Merged the Gemini Live voice spike prototype (`spike/`, `LS1`) |
+| **#64** | 2026-10-25 | Vishwa Prajapati (ported by Prayag) | Merged the Gemini Live voice spike prototype (`spike/`, `LS1`) |
 
 ## What Slipped
 

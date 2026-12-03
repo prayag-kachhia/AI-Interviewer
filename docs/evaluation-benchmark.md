@@ -367,7 +367,7 @@ The 5-run benchmark was executed using `bun --cwd apps/api scripts/bench.ts --ru
   - Spread = 0.0 points: 72 / 78 categories (92.3%)
   - Spread = 1.0 point: 6 / 78 categories (7.7%)
   - Spread > 1.0 point: 0 / 78 categories (0.0%)
-- **Accuracy**: 27/27 fixtures scored within their expected score ranges across all runs.
+- **Accuracy**: 26/26 scored fixtures (those with an `.expected.json` file) scored within their expected score ranges across all runs.
 
 #### Latency observation & performance limitation (Independent NFR)
 
@@ -391,7 +391,7 @@ Live-site verification: **PENDING** — Post-merge smoke verification of end-to-
 
 ## S-8 — Gemini Token Usage & Cost per Interview (NFR-16 / OI-2)
 
-> **Status: In Progress (Implementation & Unit/Integration Testing Complete; Live-Site Verification Pending).** Migration adds nullable `Feedback.usage` JSONB column. `apps/api/scripts/cost.ts` translates stored and modeled token usage into per-interview costs in USD and INR, with live audio projections and a proposed budget ceiling for OI-2.
+> **Status: Merged (PR #321, 1 Dec 2026; issue #166 closed). Live-site verification is still recorded as pending below.** Migration adds nullable `Feedback.usage` JSONB column. `apps/api/scripts/cost.ts` translates stored and modeled token usage into per-interview costs in USD and INR, with live audio projections and a proposed budget ceiling for OI-2.
 
 ### Overview & Data Architecture
 
@@ -538,6 +538,8 @@ This demonstrates the benchmark's ability to catch prompt regressions before the
 > Tracks the interviewer's spoken conversational response time under interactive voice conditions.  
 > Target: **Spoken response within 5 seconds for ≥95% of turns (NFR-01)**.  
 > Measured in `apps/web/src/lib/geminiLiveAdapter.ts` from candidate turn completion to first AI audio chunk received over Gemini Live (`gemini-3.8-live`).
+>
+> **Note:** The results below predate FX-6 (PR #370); the adapter now times from `lastCandidateSpeechTime` (the last spoken microphone frame) instead of `lastCandidateInputTime`. The current measurement is §2.4 of [`docs/testing/performance.md`](testing/performance.md): `n = 21` post-FX-6 live turns, `p95 = 3,546 ms`, 21/21 within 5 s.
 
 ### How to re-run
 

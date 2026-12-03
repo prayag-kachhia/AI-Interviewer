@@ -14,7 +14,7 @@
 This security audit verified the actual implementation in `apps/api`, `apps/web`, `firebase.json`, `Dockerfile`, and `.github/workflows/deploy.yml` through:
 
 1. **Code & Configuration Inspection:** Audited authentication middleware (`auth.ts`, `adminAuth.ts`), all Express route handlers (`routes/*.ts`), service/Prisma queries (`services/*.ts`, `errors.ts`), CORS setup (`server.ts`), rate limiting (`middleware/rate-limit.ts`), voice token minting (`voice-provider.service.ts`), retention purge (`retention.service.ts`), frontend Supabase/API clients (`apps/web/src/lib/`), and deployment configs (`firebase.json`, `.github/workflows/deploy.yml`).
-2. **Automated API Security Tests (Vitest + Supertest):** Executed existing API tests and added [`apps/api/src/__tests__/security.test.ts`](../../apps/api/src/__tests__/security.test.ts) (42 tests) with mocked Supabase Auth, multi-user in-memory Prisma query filtering, and mocked Gemini/PDF services.
+2. **Automated API Security Tests (Vitest + Supertest):** Executed existing API tests and added [`apps/api/src/__tests__/security.test.ts`](../../apps/api/src/__tests__/security.test.ts) (42 tests when added in PR #401; 41 on `main` at `fe2c460` by grep count, 17 `it` cases plus 24 `it.each` route cases, after FX-12 removed the `GET /api/insights/:userId` case) with mocked Supabase Auth, multi-user in-memory Prisma query filtering, and mocked Gemini/PDF services.
 3. **Environment Constraints:** `TEST_DATABASE_URL` was not configured locally, so the 5 Postgres integration test files (21 tests total) were skipped by Vitest. Live production Cloud Run / Firebase Hosting HTTPS redirects and live Google Gemini Live token single-use enforcement cannot be executed offline against local code alone and are explicitly marked **NOT VERIFIED** below.
 4. **Frontend Production Build Secret Scan:** Built `apps/web/dist` via `bun run --filter @interview/web build` and scanned every generated artifact for private key and credential patterns without printing secret values.
 
@@ -27,14 +27,14 @@ This security audit verified the actual implementation in `apps/api`, `apps/web`
 Inspected [`apps/api/src/server.ts`](../../apps/api/src/server.ts) and all 8 router modules:
 
 - **Public endpoint (1):** `GET /health` — intentionally unauthenticated; returns HTTP `200` (`{ status: 'ok', message: 'Backend is running' }`).
-- **Candidate-protected endpoints (23):** All routes under `/api/auth` (2), `/api/resume` + `/api/resume/:id/matches` (6), `/api/sessions` + `/api/sessions/:id/feedback` (12), `/api/insights` (3), and `/api/me` (2) invoke `authenticate` (`createAuthMiddleware()`).
+- **Candidate-protected endpoints (24):** All routes under `/api/auth` (2), `/api/resume` + `/api/resume/:id/matches` (6), `/api/sessions` + `/api/sessions/:id/feedback` (12), `/api/insights` (2; FX-12 removed `GET /api/insights/:userId`), and `/api/me` (2) invoke `authenticate` (`createAuthMiddleware()`); since FX-9, `DELETE /api/auth/account` uses `createAuthMiddleware({ skipUserProvisioning: true })`.
 - **Admin-protected endpoint (1):** `GET /api/admin/stats` invokes `adminOnly` (`adminAuthenticate` with `unauthorizedStatus: 404` + `requireAdmin`).
 
 ### Observed Results
 
 Verified in `security.test.ts`, `auth.test.ts`, `app.test.ts`, and `admin.test.ts`:
 
-- **All 23 candidate-protected routes** reject:
+- **All 24 candidate-protected routes** reject:
   - Missing `Authorization` header → HTTP `401` (`Authentication required`)
   - Malformed `Authorization` header (`Basic ...`, `Token ...`) → HTTP `401` (`Authentication required`)
   - Empty Bearer token (`Bearer    `) → HTTP `401` (`Authentication required`)
@@ -58,7 +58,7 @@ Inspected Prisma queries and services across all user-owned models and verified 
 | **Session Feedback** (`GET /feedback`, `POST /feedback/retry`) | Both call `getOwnedSession(sessionId, userId)` before querying/updating `feedback` | HTTP `404` without querying `feedback` or opening `$transaction` |
 | **Resumes** (`GET /api/resume/latest`, `GET /api/resume/:id`) | `getUserResourceOr404(prisma.resume.findFirst({ where: { id, userId } }))` (and `{ where: { userId } }` for `/latest`) | HTTP `404`; foreign resume content never returned |
 | **Resume Matches** (`POST`, `GET`, `DELETE /api/resume/:id/matches...`) | Checks resume `{ id: resumeId, userId }`, then match `{ id: matchId, resumeId: resume.id, userId }` | HTTP `404` for foreign resume and for foreign match even when combined with caller's own `resumeId` |
-| **Improvement Plans** (`GET /api/insights`, `GET /api/insights/:userId`, `PATCH /api/insights/progress`) | Rejects `requestedUserId !== userId` with `NotFoundError`, then queries/updates `where: { userId }` | HTTP `404` when requesting another `userId` via path or query, or when authenticated user has no plan |
+| **Improvement Plans** (`GET /api/insights`, `PATCH /api/insights/progress`) | Queries/updates `where: { userId }` for the authenticated user only; a `?userId=` value is ignored (FX-12 removed `GET /api/insights/:userId` and the `requestedUserId` check) | HTTP `404` when the authenticated user has no plan or the action is not in their plan; `GET /api/insights/<otherUserId>` matches no route and gets the JSON `404` |
 | **Data Export & GitHub Summary** (`GET /api/me/export`, `GET /api/me/github`) | Queries strictly by authenticated `req.user.id` (`prisma.user.findUnique({ where: { id: userId } })`); ignores query/param overrides | Returns only caller's records (`200`); foreign `?userId=` / `?login=` parameters are ignored |
 
 ---
@@ -136,7 +136,7 @@ Inspected [`apps/api/src/routes/sessions.ts`](../../apps/api/src/routes/sessions
    - Never returns `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, or raw provider errors (`500` generic message, `503` on timeout).
 2. **What the provider token request configures (verified via mocked `fetch` in `voice-token.test.ts` & `security.test.ts`):**
    - Calls `https://generativelanguage.googleapis.com/v1beta/auth_tokens` with `x-goog-api-key` header only.
-   - Request JSON sets `uses: 1`, `expireTime` (`now + 30 min`), `newSessionExpireTime` (`now + 2 min`), `bidiGenerateContentSetup` (`model: 'models/gemini-3.8-live'`, `responseModalities: ['AUDIO']`, `systemInstruction`), and `fieldMask`.
+   - Request JSON sets `uses: 1`, `expireTime` (`now + VOICE_TOKEN_TTL_MINUTES`: 20 min since FX-1 / PR #405; 30 min when this audit ran), `newSessionExpireTime` (`now + 2 min`), `bidiGenerateContentSetup` (`model: 'models/gemini-3.8-live'`, `responseModalities: ['AUDIO']`, `systemInstruction`), and `fieldMask`.
 3. **What cannot be verified locally:**
    - Whether Google's Gemini Live API rejects token reuse after 1 WebSocket connection, rejects expired tokens after `expireTime`/`newSessionExpireTime`, or enforces `fieldMask` locks on live WebSocket handshakes (**NOT VERIFIED** locally because `fetch` is mocked).
 
@@ -162,11 +162,13 @@ Inspected [`apps/api/src/routes/sessions.ts`](../../apps/api/src/routes/sessions
 
 ## 10. Automated Verification Summary
 
+*Snapshot from the PR #401 audit run (branch `feat/fr-27-security-testing`, security tests committed in `6ef2052` on 3 Dec 2026); not re-run since. Later PRs changed some totals, e.g. FX-12 removed one `security.test.ts` case. On `main` at `fe2c460`, CI's `check` job (which runs the API tests) passed.*
+
 | Command | Scope | Result |
 |---|---|---|
 | `bun run --cwd apps/api typecheck` | `@interview/api` (`tsc --noEmit -p .`) | **PASS** (exit code `0`) |
 | `bun run typecheck` | Workspace (`@interview/contracts`, `@interview/api`, `@interview/web`) | **PASS** (exit code `0`) |
-| `bunx vitest run src/__tests__/security.test.ts` *(run from `apps/api`)* | Security-specific API test suite | **PASS** — 1 file, **42 passed / 42 total** (0 failed, 0 skipped) |
+| `bunx vitest run src/__tests__/security.test.ts` *(run from `apps/api`)* | Security-specific API test suite | **PASS** — 1 file, **42 passed / 42 total** (0 failed, 0 skipped); the file now has 41 tests (grep count) |
 | `bunx vitest run src/__tests__/security.test.ts ...` *(13 files, run from `apps/api`)* | `security.test.ts`, `app.test.ts`, `auth.test.ts`, `admin.test.ts`, `voice-token.test.ts`, `session.test.ts`, `feedback.test.ts`, `resume-match-api.test.ts`, `insights-route.test.ts`, `me-export.test.ts`, `errors.test.ts`, `next-question.test.ts`, `transcript-integrity.test.ts` | **PASS** — 13 files, **271 passed / 271 total** (0 failed, 0 skipped) |
 | `bunx vitest run src/ --pool=forks --maxWorkers=1 --no-file-parallelism` *(run from `apps/api`)* | Full API Vitest suite (sequential, 38 files) | **PASS (with 5 skipped Postgres integration files)** — **33 test files passed, 5 skipped; 844 tests passed, 21 skipped, 0 failed (865 total)** (`TEST_DATABASE_URL` unset) |
 | `bun run --cwd apps/web vitest run src/ --pool=forks --maxWorkers=1 --no-file-parallelism` *(run from repository root)* | Full Web Vitest suite (sequential, 37 files) | **PASS** — **37 test files passed; 571 tests passed, 0 failed** |
@@ -187,7 +189,7 @@ Inspected [`apps/api/src/routes/sessions.ts`](../../apps/api/src/routes/sessions
 
 | Security check | Expected result | Actual verified result | Status |
 |---|---|---|---|
-| Protected route authentication (23 candidate routes + 1 `adminOnly` route) | `401` on missing, malformed, empty Bearer, invalid, and expired tokens (`404` on `adminOnly`); `/health` public (`200`) | All 23 candidate routes returned `401` across all 6 token failure vectors; `/api/admin/stats` returned `404`; `/health` returned `200` (`security.test.ts`) | **PASS** |
+| Protected route authentication (24 candidate routes + 1 `adminOnly` route) | `401` on missing, malformed, empty Bearer, invalid, and expired tokens (`404` on `adminOnly`); `/health` public (`200`) | All 24 candidate routes returned `401` across all 6 token failure vectors; `/api/admin/stats` returned `404`; `/health` returned `200` (`security.test.ts`) | **PASS** |
 | Password storage (`NFR-07`) | No plaintext or recoverable passwords stored by app | No password fields in Prisma schema or API auth endpoints; delegated to Supabase Auth | **PASS** |
 | Resource ownership / IDOR (`FR-27`) | Cross-user and nonexistent resource access returns `404` with no data leak; queries scoped by `userId` | Sessions, turns, feedback, resumes, resume matches, insights, export, and GitHub summary enforced `userId` ownership and returned `404` (`security.test.ts` + route suites) | **PASS** |
 | CORS enforcement | Configured `WEB_ORIGIN` allowed; unrelated origins not echoed; non-browser clients allowed; prod sets `WEB_ORIGIN` | Verified default (`http://localhost:5173`) and `https://ai-interviewer-it314.web.app` in `security.test.ts`; `.github/workflows/deploy.yml` sets `PROJECT_ID: ai-interviewer-it314` and `WEB_ORIGIN=https://$PROJECT_ID.web.app` (live Cloud Run env not queried offline) | **PASS** (workflow config & unit tests verified; live runtime env not probed) |
@@ -195,7 +197,7 @@ Inspected [`apps/api/src/routes/sessions.ts`](../../apps/api/src/routes/sessions
 | Frontend hosting security headers (`FX-13`) | `CSP`, `X-Frame-Options`, `Permissions-Policy`, `X-Content-Type-Options`, `Referrer-Policy` present in `firebase.json`; HSTS verified if enforced | The five FX-13 headers are configured and verified in `firebase.json`; HSTS is not declared in `firebase.json`, and Firebase Hosting edge HSTS behavior has not been independently verified | Five FX-13 headers: **PASS**; HSTS: **NOT VERIFIED** |
 | Express API security headers | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, API `CSP`, `X-Powered-By` disabled, conditional production HTTPS `HSTS` | Added [`security-headers.ts`](../../apps/api/src/middleware/security-headers.ts) + `app.disable('x-powered-by')` in [`server.ts`](../../apps/api/src/server.ts); verified across `200`/`401`/`404`/`OPTIONS` (`204`) and conditional `HSTS` in `security.test.ts` (live Cloud Run HTTPS `X-Forwarded-Proto` not verified offline) | **PASS** (local HTTP/proxy logic verified; live Cloud Run HTTPS unverified) |
 | Rate limiting (`S-9`) | 5/60/5/5 req/hr/user enforced with `429`, `Retry-After`, `X-RateLimit-*`, per-user isolation, 1h reset | All 4 limits, headers, isolation, and 1h reset passed (`rate-limit.test.ts` + `security.test.ts`) | **PASS** |
-| Voice token backend & request config (`NFR-09`) | Auth + `404` foreign + `409` `ENDED` + no leaked keys + `uses: 1`, 30m/2m expiry in request | Verified backend checks, key suppression, and `mintVoiceToken` payload (`uses: 1`, `expireTime`, `newSessionExpireTime`) | **PASS** |
+| Voice token backend & request config (`NFR-09`) | Auth + `404` foreign + `409` `ENDED` + no leaked keys + `uses: 1`, 20m/2m expiry in request (30m when audited; FX-1 set 20m) | Verified backend checks, key suppression, and `mintVoiceToken` payload (`uses: 1`, `expireTime`, `newSessionExpireTime`) | **PASS** |
 | Voice provider live token reuse/expiry enforcement (`NFR-09`) | Live Gemini Live API rejects token reuse and expired tokens | Not testable locally without live Google Gemini Live WebSocket session | **NOT VERIFIED** |
 | Frontend build secret scan (`NFR-09`) | Zero server-side keys/secrets in `apps/web/dist` | `bun run --filter @interview/web build` succeeded; all 8 output files had `0` secret matches | **PASS** |
 | DB-backed integration tests (`TEST_DATABASE_URL`) | Retention purge (`NFR-11`), cascade delete, job queue against real Postgres | `5` test files (`21` tests) skipped because `TEST_DATABASE_URL` is unset locally | **NOT VERIFIED** |
