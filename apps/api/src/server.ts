@@ -11,12 +11,16 @@ import meRoutes from './routes/me';
 import adminRoutes from './routes/admin';
 import { runWorker } from './worker';
 import { AppError } from './errors';
+import { securityHeaders } from './middleware/security-headers';
 
 // No dotenv here: Bun loads apps/api/.env itself (ADR-0009).
 const app: Express = express();
 const PORT = process.env.PORT || 3000;
 
+app.disable('x-powered-by');
+
 // Middleware
+app.use(securityHeaders);
 // Only the web app may call the API from a browser.
 app.use(cors({ origin: process.env.WEB_ORIGIN || 'http://localhost:5173' }));
 app.use(express.json());
