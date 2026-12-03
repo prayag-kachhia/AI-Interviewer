@@ -24,6 +24,7 @@ The room never talks to a voice provider directly. It uses this interface:
 interface VoiceSessionAdapter {
   connect(sessionId, callbacks, token?): Promise<void>;
   setMuted(muted: boolean): void;
+  setPaused?(paused: boolean): void;   // tab hidden (voice mode): stop the microphone and playback
   sendText(text: string): void;   // a cue into the conversation, e.g. "2 minutes remain"
   disconnect(): void;
 }
@@ -95,7 +96,3 @@ If Gemini Live fails to start or can't reconnect, the room switches to
   `espeak-ng`.
 - **Unit tests:** `geminiLiveAdapter.test.ts`, `audio.test.ts` and `InterviewRoom.test.tsx` fake
   the WebSocket and audio APIs.
-
-## Known gaps
-
-- The microphone keeps streaming when the tab is hidden; nothing pauses it.
