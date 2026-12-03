@@ -552,3 +552,35 @@ The core application architecture demonstrates outstanding stability, contract i
    - [ADR-0013: Postgres Job Queue](adr/0013-job-queue.md)
    - [ADR-0014: Voice Transport](adr/0014-voice-transport.md)
    - [ADR-0016: E2E Fake Gemini](adr/0016-e2e-fake-gemini.md)
+
+---
+
+## 15. Sprint 6 Testing Evidence
+
+This section consolidates the testing evidence produced during Sprint 6. Each testing task maintains its detailed results in a separate document under `docs/testing/`. The D-4 report acts as the central index for these deliverables.
+
+| Task | Testing area | Evidence document | Status |
+|---|---|---|---|
+| TS-1, TS-2, TS-3 (#347–#349) | Unit testing and code coverage | [coverage.md](testing/coverage.md) | Available; coverage improvements may be added later |
+| TS-4 (#350) | White-box test design | `docs/testing/white-box.md` | Pending — not yet present in this branch |
+| TS-5 (#351) | Mutation testing | `docs/testing/mutation.md` | Pending — not yet present in this branch |
+| TS-6 (#352) | Black-box testing, equivalence classes and boundary values | `docs/testing/black-box.md` | Pending — not yet present in this branch |
+| TS-7 (#353) | Acceptance testing on the live site | [acceptance.md](testing/acceptance.md) | Available |
+| TS-8 (#354) | GUI testing and browser coverage | [gui.md](testing/gui.md) | Available |
+| TS-9 (#355) | Performance and latency testing | [performance.md](testing/performance.md) | Available |
+| TS-10 (#356) | Security testing | [security.md](testing/security.md) | Available |
+
+### Testing Evidence Summary
+
+- **Coverage (TS-1):** Vitest V8 coverage reporting is integrated for the API and web packages. Statement, branch, function and line coverage, exclusions and coverage gaps are recorded in `docs/testing/coverage.md`. TS-2 and TS-3 improvements should be incorporated when available.
+- **White-box, mutation and black-box testing (TS-4–TS-6):** Dedicated evidence documents are expected. Results are not yet available in this branch and are not counted as completed here.
+- **Acceptance testing (TS-7):** Live-site acceptance testing evidence is recorded in `docs/testing/acceptance.md`.
+- **GUI testing (TS-8):** Additional user-interface and browser testing evidence is recorded in `docs/testing/gui.md`.
+- **Performance testing (TS-9):** Performance and latency testing findings are recorded in `docs/testing/performance.md`.
+- **Security testing (TS-10):** Security testing findings are recorded in `docs/testing/security.md`.
+
+### Reporting Notes
+
+This section is an index of the available Sprint 6 evidence, not a claim that every test passed. Actual results, limitations and any failed or incomplete checks should be taken from the individual reports. Update this summary when new testing documents are merged.
+
+---
