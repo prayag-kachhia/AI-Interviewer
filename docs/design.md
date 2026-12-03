@@ -2,7 +2,7 @@
 
 > **Document IDs:** D-1 (Issue [#202](https://github.com/prayag-kachhia/AI-Interviewer/issues/202)) · DC-4 (Issue [#360](https://github.com/prayag-kachhia/AI-Interviewer/issues/360))  
 > **Author:** Kishan Savani (@kishan-savani-ops)  
-> **Reviewers:** Vishwa Mohan (@Vishwa7399), Prayag Kachhia (@prayag-kachhia)  
+> **Reviewers:** Vishwa Prajapati (@Vishwa7399), Prayag Kachhia (@prayag-kachhia)  
 > **Status:** Complete System Design (Sprint 6)  
 > **Related Docs:** [`docs/object-design.md`](object-design.md) (Class & Object Design), [`docs/codebase-guide.md`](codebase-guide.md) (Developer Guide)
 
@@ -90,10 +90,10 @@ flowchart TB
 
 | Component | Technology | Responsibility |
 |---|---|---|
-| **Web Frontend** | React 19, Vite, Tailwind CSS v4 | Candidate UI across 12 screens; AudioWorklet microphone capture; Gemini Live audio streaming; Web Speech & typed fallbacks; Recharts visualizations. |
+| **Web Frontend** | React 19, Vite, Tailwind CSS v4 | Candidate UI across 13 screens; AudioWorklet microphone capture; Gemini Live audio streaming; Web Speech & typed fallbacks; Recharts visualizations. |
 | **Edge Hosting** | Firebase Hosting (`firebase.json`) | Global CDN hosting for `apps/web/dist` with SPA rewrites to `/index.html`. |
 | **Auth Provider** | Supabase Auth | Email/password, email OTP/reset links, Google OAuth, and GitHub OAuth linking; issues signed JWTs. |
-| **API Backend** | Express 5 on Bun (`apps/api`) | Authenticated REST routes, Zod validation, `briefingFor`, resume parsing & resume-to-JD matching (`resume-match.service.ts`), ephemeral voice token minting, and admin dashboard. |
+| **API Backend** | Express 5 on Bun (`apps/api`) | Authenticated REST routes, defensive HTTP security headers (`securityHeaders`), per-user sliding-window rate limiting (`rate-limit.ts` on voice-token, next-question, resume-analyze, feedback-retry), Zod validation, `briefingFor`, resume parsing & resume-to-JD matching (`resume-match.service.ts`), ephemeral voice token minting, and admin dashboard. |
 | **Database** | PostgreSQL on Supabase | ACID persistence with Prisma 7 (`pg` adapter), cascade deletions, turn uniqueness, and `FOR UPDATE SKIP LOCKED` job locking. |
 | **Worker Process** | `worker.ts` (in-process on Cloud Run) | Asynchronous consumer for `session.ended`, `insights.refresh`, `retention.purge`, and `github.analyze` jobs ([ADR-0013](adr/0013-job-queue.md), [ADR-0015](adr/0015-scale-to-zero.md)). |
 | **Live Speech** | Gemini 3.8 Live | Full-duplex real-time voice streaming with server-locked `systemInstruction` and instant barge-in cancellation. |
@@ -113,11 +113,11 @@ erDiagram
     User ||--o| ImprovementPlan : "maintains (1:1, cascade delete)"
     User ||--o{ ResumeMatch : "runs (1:N, cascade delete)"
     User ||--o| GithubProfile : "links (1:1, cascade delete)"
-    Resume ||--o{ Session : "informs (0..1:N, set null on delete)"
+    Resume |o--o{ Session : "informs (0..1:N, set null on delete)"
     Resume ||--o{ ResumeMatch : "evaluated against (1:N, cascade delete)"
     Session ||--o{ Turn : "contains (1:N, cascade delete)"
     Session ||--o| Feedback : "evaluates (1:1, cascade delete)"
-    Session ||--o{ Job : "triggers (0..1:N, cascade delete)"
+    Session |o--o{ Job : "triggers (0..1:N, cascade delete)"
 
     User {
         string id PK "uuid"
@@ -242,8 +242,10 @@ sequenceDiagram
     autonumber
     actor Candidate as Candidate (Browser)
     participant Room as Web Interview Room
+    participant Results as ResultsScreen / useFeedback
     participant API as API Server (Express)
     participant DB as PostgreSQL DB
+    participant AuthTokens as Google AuthTokens API
     participant Live as Gemini Live API
     participant Worker as Background Worker
     participant Flash as Gemini Flash (LLM)
@@ -257,9 +259,9 @@ sequenceDiagram
 
     Note over Candidate,Flash: Phase 2: Ephemeral Token Minting & Live Voice Connection
     Room->>API: POST /api/sessions/sess_123/voice-token
-    API->>API: briefingFor(session): role, resume, JD, pastQuestions, 3 phases, guardrails
-    API->>Flash: Google AuthTokens API (mint single-use token with locked systemInstruction)
-    Flash-->>API: Ephemeral Token (2 min start window, locked to gemini-3.8-live)
+    API->>API: briefingFor(session): role, resume, GitHub highlights, JD, pastQuestions, 3 phases, guardrails
+    API->>AuthTokens: POST /v1beta/auth_tokens (mint single-use token locking systemInstruction)
+    AuthTokens-->>API: Ephemeral Token (2 min start window, locked to gemini-3.8-live)
     API-->>Room: 200 OK { token: "token_abc" }
     Room->>Live: WebSocket connect with token_abc (BidiGenerateContentConstrained)
     Live-->>Room: setupComplete
@@ -286,25 +288,25 @@ sequenceDiagram
         API->>DB: $transaction: INSERT INTO jobs (type: "session.ended", sessionId: sess_123, status: "pending")
     end
     API-->>Room: 200 OK { status: "ENDED", endReason: "finished_early", ... }
-    Room->>Candidate: Navigate to /interview/sess_123/feedback
+    Room->>Results: Navigate to /interview/sess_123/feedback
 
     Note over Candidate,Flash: Phase 5: Asynchronous Evaluation & Feedback Generation
     Worker->>DB: SELECT ... FROM jobs WHERE status='pending' AND availableAt <= NOW() FOR UPDATE SKIP LOCKED
     DB-->>Worker: Claim job (id: job_456, type: "session.ended", sessionId: sess_123)
     Worker->>DB: SELECT session + turns ORDER BY turnIndex ASC
     DB-->>Worker: Full transcript turns
-    Worker->>Flash: evaluateTranscript(turns, roleRubric, jobContext) [timeout: 60s, gemini-3.8-flash]
+    Worker->>Flash: evaluateTranscript({roleId, turns, difficulty, jobContext}) [timeout: 60s, gemini-3.8-flash]
     Flash-->>Worker: Structured JSON { summary, scores, perAnswer } + usageMetadata
     Worker->>DB: UPSERT feedback (status='ready', summary, scores, usage)
     Worker->>DB: UPDATE jobs SET status='completed'
     Worker->>DB: INSERT INTO jobs (type: "insights.refresh", payload: { userId })
 
     Note over Candidate,Flash: Phase 6: Results Polling & Display
-    Room->>API: GET /api/sessions/sess_123/feedback (polls every 3s via useFeedback)
+    Results->>API: GET /api/sessions/sess_123/feedback (polls every 3s via useFeedback)
     API->>DB: SELECT * FROM feedback WHERE sessionId=sess_123
     DB-->>API: Feedback row (status: "ready")
-    API-->>Room: 200 OK { status: "ready", summary, scores, perAnswer }
-    Room->>Candidate: Render radar chart, scores, quotes, per-answer feedback, early-end badge
+    API-->>Results: 200 OK { status: "ready", summary, scores, perAnswer }
+    Results->>Candidate: Render radar chart, scores, quotes, per-answer feedback, early-end badge
 ```
 
 ---
@@ -319,8 +321,9 @@ stateDiagram-v2
 
     state LIVE {
         [*] --> VoiceMode : Default mode="voice"
+        [*] --> TypedMode : Session created with mode="typed"
         VoiceMode --> FallbackMode : Token or WebSocket error (BrowserWebSpeechVoiceAdapter)
-        VoiceMode --> TypedMode : Switch via "Type instead" or mode="typed"
+        VoiceMode --> TypedMode : Switch via "Type instead"
         FallbackMode --> TypedMode : Speech recognition unavailable or fails
     }
 
@@ -346,9 +349,10 @@ stateDiagram-v2
     [*] --> Pending : Session ends (GET /feedback returns pending while awaiting worker)
 
     Pending --> Ready : Worker evaluation succeeds (summary, scores, perAnswer, usage saved)
-    Pending --> Failed : Permanent error OR transient error after 3 attempts (timeout > 60s, 429, 5xx)
+    Pending --> Failed : No candidate answers (no_answers, not retryable)
+    Pending --> Failed : Spending cap exceeded, permanent error, or transient error after 3 attempts
 
-    Failed --> Pending : POST /api/sessions/{id}/feedback/retry (Try again resets error and enqueues job)
+    Failed --> Pending : POST /api/sessions/{id}/feedback/retry (Resets non-no_answers error and enqueues job)
 
     state Ready {
         [*] --> Displayed : Candidate views ResultsScreen
@@ -366,10 +370,11 @@ stateDiagram-v2
 
     Pending --> Processing : Claimed via SELECT ... FOR UPDATE SKIP LOCKED (availableAt <= NOW)
 
-    Processing --> Completed : Service handler succeeds (lockedBy & lockedAt cleared)
-    Processing --> Pending : Transient error and attempts < 3 (rate limit sets delayed availableAt, else immediate)
-    Processing --> Failed : Permanent error OR attempts >= 3 (lastError saved)
+    Processing --> Completed : Service handler succeeds (lockedBy & lockedAt cleared), or no_answers saved as failed feedback
+    Processing --> Pending : Transient error and attempts < 3 (delayed via calculateTransientRetryAt / resetAt)
+    Processing --> Failed : Monthly spending cap exceeded, permanent error, or attempts >= 3 (lastError saved)
     Processing --> Pending : Stale lock reclaimed (lockedAt < NOW - 5 minutes and attempts < 3)
+    Processing --> Failed : Stale lock reclaimed with attempts >= 3 ("Worker stopped responding")
 
     Completed --> [*]
     Failed --> [*]
@@ -403,22 +408,29 @@ flowchart TD
     E --> N
     N --> O["POST /next-question for opening AI turn & submit typed answers"]
 
-    I --> P["Save AI & CANDIDATE turns sequentially (POST /turns)"]
+    I --> I1{"Tab visibility == hidden?"}
+    I1 -->|"Yes"| I2["setPaused(true): pause mic, VAD flush & playback; zero audioLevel"]
+    I2 -->|"Tab visible again"| I3["setPaused(false): resume playback, mic & thinking timer"]
+    I3 --> P
+    I1 -->|"No"| P["Save AI & CANDIDATE turns sequentially (POST /turns)"]
     L --> P
     O --> P
 
     P --> Q{"Remaining time <= 120s?"}
-    Q -->|"Yes (Live)"| R["Send 2-minute wrap-up cue via sendText()"]
+    Q -->|"Yes"| R["Voice: sendText(WRAP_UP_CUE), Typed: postNextQuestion(remainingSeconds)"]
     Q -->|"No"| S{"End requested or timer = 0?"}
     R --> S
 
     S -->|"Continue"| P
     S -->|"End clicked"| T["Open EndConfirmationDialog (select optional EndReason)"]
-    S -->|"Timer reaches 0"| U["Auto-end without reason"]
+    S -->|"Timer reaches 0"| U["Auto-end with backoff retry on transient failure (FX-10)"]
 
     T --> V["Flush final turns & POST /api/sessions/:id/end"]
     U --> V
-    V --> W["Navigate to /interview/:id/feedback & poll GET /feedback every 3s"]
+    V --> V1{"End request succeeded?"}
+    V1 -->|"No"| V2["Show Retry ending button (retryEnding)"]
+    V2 -->|"Retry clicked"| V
+    V1 -->|"Yes"| W["Navigate to /interview/:id/feedback & poll GET /feedback every 3s"]
     W --> X(["End: Render rubric radar chart, scores, transcript & per-answer feedback"])
 ```
 
@@ -428,12 +440,14 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A(["Start: Candidate uploads file on Dashboard"]) --> B["POST /api/resume/analyze (Multer memoryStorage, max 5 MB)"]
-    B --> C{"File provided & PDF extension/type?"}
-    C -->|"No"| D["Return 400 Bad Request"]
+    A(["Start: Candidate uploads file on Dashboard"]) --> B["POST /api/resume/analyze (resumeAnalyzeLimiter + Multer memoryStorage, max 5 MB)"]
+    B --> B1{"Multer LIMIT_FILE_SIZE (> 5 MB)?"}
+    B1 -->|"Yes"| B2["Return 413 Payload Too Large (JSON)"]
+    B1 -->|"No"| C{"File provided & isPdfBuffer (%PDF- magic header)?"}
+    C -->|"No"| D["Return 400 InvalidPdfError / Bad Request"]
     C -->|"Yes"| E["Extract text via pdf-parse (extractTextFromPdfBuffer)"]
-    E --> F{"Non-empty extracted text?"}
-    F -->|"No (scanned image PDF)"| D
+    E --> F{"Valid PDF parse & non-empty text?"}
+    F -->|"No (corrupt or scanned image PDF)"| D
 
     F -->|"Yes"| G{"Valid GEMINI_API_KEY configured?"}
     G -->|"Yes"| H["Call Gemini 3.8 Flash JSON schema parser"]
@@ -451,7 +465,7 @@ flowchart TD
 
     P -.->|"Optional: Compare against JD (FR-34)"| Q["POST /api/resume/:id/matches { jobDescription }"]
     Q --> R["Validate JD (1..4000 chars) & verify resume ownership (404 if unowned)"]
-    R --> S["Call Gemini 3.8 Flash Resume Match (15s timeout)"]
+    R --> S["Call Gemini 3.8 Flash Resume Match (30s timeout)"]
     S --> T{"Valid JSON & 4 categories?"}
     T -->|"Yes"| U["Compute weighted score via calculateResumeMatchOverallScore() (source='ai')"]
     T -->|"No (error/timeout/missing key)"| V["Fallback: scoreKeywordResumeMatch() (source='keywords')"]
@@ -471,21 +485,26 @@ flowchart TD
     C -->|"No"| D["Sleep IDLE_POLL_MS (1s) & repeat"]
     C -->|"Yes ('session.ended')"| E["Load Session + ordered Turns (turnIndex ASC)"]
 
-    E --> F["Call evaluateTranscript() [Gemini 3.8 Flash, 60s timeout]"]
-    F --> G{"Candidate answers present & valid rubric/JSON?"}
+    E --> E1{"Any non-empty CANDIDATE answers?"}
+    E1 -->|"No (no_answers)"| E2["Upsert Feedback (status='failed', error='no_answers')\nComplete job cleanly (not retryable -> 409 on /retry)"]
+
+    E1 -->|"Yes"| F["Call evaluateTranscript() [Gemini 3.8 Flash, 60s timeout]"]
+    F --> G{"Valid rubric JSON & per-answer alignment?"}
     G -->|"Yes"| H["Merge token usage (nextQuestion + evaluator)"]
     H --> I["Upsert Feedback (status='ready', summary, scores, perAnswer, usage)"]
     I --> J["completeJob() -> status='completed'"]
     J --> K(["Enqueue 'insights.refresh' job for userId"])
 
-    G -->|"Error thrown"| L{"isTransientError(err) (429/5xx/timeout)\nAND job.attempts < MAX_ATTEMPTS (3)?"}
-    L -->|"No (permanent error or 3rd attempt failed)"| M["Upsert Feedback (status='failed', error=message)\n(Transcript turns remain untouched)"]
+    G -->|"Error thrown"| L0{"isMonthlySpendingCapError(err)?"}
+    L0 -->|"Yes (billing cap)"| M["Upsert Feedback (status='failed', error=message)\n(Transcript turns remain untouched)"]
+    L0 -->|"No"| L{"isTransientError(err) (429/5xx/timeout)\nAND job.attempts < MAX_ATTEMPTS (3)?"}
+    L -->|"No (permanent error or 3rd attempt failed)"| M
     M --> N["failJob() -> status='failed', lastError=message"]
-    N -.->|"Candidate clicks 'Try again' on Results"| O["POST /feedback/retry:\nReset Feedback='pending' & enqueue new job"]
+    N -.->|"Candidate clicks 'Try again' on Results"| O["POST /feedback/retry (feedbackRetryLimiter):\nReset Feedback='pending' & enqueue new job"]
 
     L -->|"Yes (retryable)"| P{"isRateLimitError(err)?"}
     P -->|"Yes"| Q["Compute delayed availableAt:\nresetAt header or 30s * 2^(attempt-1) capped at 300s"]
-    P -->|"No (5xx / timeout)"| R["Immediate requeue (keep Feedback status='pending')"]
+    P -->|"No (5xx / timeout)"| R["Compute delayed availableAt:\ncalculateTransientRetryAt(attempts) = 30s * 2^(attempt-1) max 300s"]
     Q --> S["requeueJob(id, message, availableAt) -> status='pending'"]
     R --> S
     S --> D
@@ -514,15 +533,16 @@ flowchart TD
     L -->|"429 Rate Limit / 5xx / network"| M["Throw retryable error -> processNextJob requeues\nwith resetAt / exponential backoff (max 3 attempts)"]
     L -->|"Token missing / auth / 404"| N["failJob() -> status='failed'"]
 
-    L -->|"Success"| O["For each PR (max 25): fetch repo stars (cached) & PR stats/files"]
-    O --> P["Post-analysis re-check of Supabase linked login"]
+    L -->|"Success"| O["For each PR (max 30): fetch repo stars (cached) & PR stats/files"]
+    O --> O1["enrichAndSummarizeContributions():\nFilter meaningful diffs (non-formatting, >= 20 lines, active repo)\n& summarize via Gemini Flash / deterministic fallback"]
+    O1 --> P["Post-analysis re-check of Supabase linked login"]
     P --> Q{"Identity still matches?"}
     Q -->|"No"| J
     Q -->|"Yes"| R["$transaction: SELECT id FROM users WHERE id=userId FOR UPDATE"]
     R --> S{"Local User still exists\n(not deleted concurrently)?"}
     S -->|"No"| J
-    S -->|"Yes"| T["Upsert GithubProfile (login, fetchedAt=NOW, contributions)"]
-    T --> U(["completeJob() -> status='completed'"])
+    S -->|"Yes"| T["Upsert GithubProfile (login, fetchedAt=NOW, enriched contributions)"]
+    T --> U(["completeJob() -> status='completed' (top 3 highlights available to briefingFor)"])
 ```
 
 ---

@@ -1,17 +1,13 @@
 
 import { Request, Response, NextFunction } from 'express';
-import { createClient } from '@supabase/supabase-js';
 import prisma from '../db';
+import { getSupabaseClient } from '../supabase';
 import { extractVerifiedGitHubLogin } from '../services/github.service';
-
-const supabase = createClient(
-  process.env.SUPABASE_URL || '',
-  process.env.SUPABASE_SERVICE_ROLE_KEY || ''
-);
 
 export interface AuthenticateOptions {
   unauthorizedStatus?: number;
   unauthorizedMessage?: string;
+  skipUserProvisioning?: boolean;
 }
 
 /**
@@ -26,6 +22,8 @@ export const createAuthMiddleware = (options: AuthenticateOptions = {}) => {
   const invalidMessage = status === 404 ? 'Not found' : 'Invalid or expired token';
   const noEmailMessage = status === 404 ? 'Not found' : 'Authenticated user has no email address';
   const conflictMessage = status === 404 ? 'Not found' : 'This email is linked to another authentication account';
+  const unconfirmedLinkMessage =
+    status === 404 ? 'Not found' : 'Email confirmation is required to link an existing account';
 
   return async (
     req: Request,
@@ -49,7 +47,7 @@ export const createAuthMiddleware = (options: AuthenticateOptions = {}) => {
       const {
         data: { user },
         error,
-      } = await supabase.auth.getUser(token);
+      } = await getSupabaseClient().auth.getUser(token);
 
       if (error || !user) {
         res.status(status).json({
@@ -68,12 +66,16 @@ export const createAuthMiddleware = (options: AuthenticateOptions = {}) => {
         return;
       }
 
+      // Strictly require email_confirmed_at; Supabase's confirmed_at can be
+      // populated solely by phone_confirmed_at without email verification.
+      const isEmailConfirmed = Boolean(user.email_confirmed_at);
+
       // Link the Supabase identity to the application's users table.
       let localUser = await prisma.user.findUnique({
         where: { supabaseUserId: user.id },
       });
 
-      if (!localUser) {
+      if (!localUser && !options.skipUserProvisioning) {
         const existingEmailUser = await prisma.user.findUnique({
           where: { email },
         });
@@ -86,6 +88,14 @@ export const createAuthMiddleware = (options: AuthenticateOptions = {}) => {
             res.status(status).json({
               success: false,
               message: options.unauthorizedMessage || conflictMessage,
+            });
+            return;
+          }
+
+          if (!isEmailConfirmed) {
+            res.status(status).json({
+              success: false,
+              message: options.unauthorizedMessage || unconfirmedLinkMessage,
             });
             return;
           }
@@ -138,7 +148,7 @@ export const createAuthMiddleware = (options: AuthenticateOptions = {}) => {
       const verifiedLogin = extractVerifiedGitHubLogin(user);
 
       req.user = {
-        id: localUser?.id ?? user.id,
+        id: localUser?.id ?? (options.skipUserProvisioning ? '' : user.id),
         supabaseUserId: localUser?.supabaseUserId ?? user.id,
         email: localUser?.email ?? email,
         name:
@@ -146,7 +156,7 @@ export const createAuthMiddleware = (options: AuthenticateOptions = {}) => {
           user.user_metadata?.full_name ||
           user.user_metadata?.name ||
           'Candidate',
-        isEmailConfirmed: Boolean(user.email_confirmed_at || user.confirmed_at),
+        isEmailConfirmed,
         githubUsername: verifiedLogin,
         provider: signupProvider,
         providers: rawProviders,

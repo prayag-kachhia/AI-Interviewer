@@ -2,7 +2,7 @@
 
 > **Document ID:** DC-3 (Issue [#359](https://github.com/prayag-kachhia/AI-Interviewer/issues/359))  
 > **Author:** Kishan Savani (`@kishan-savani-ops`)  
-> **Review Partner:** Vishwa Mohan (`@Vishwa7399`)  
+> **Review Partner:** Vishwa Prajapati (`@Vishwa7399`)  
 > **Scope:** Full codebase object design on `main` (`apps/api`, `apps/web`, `packages/contracts`)  
 > **Related Docs:** [`docs/design.md`](design.md) (System & Sequence Design), [`docs/codebase-guide.md`](codebase-guide.md) (Onboarding Guide)
 
@@ -14,7 +14,7 @@ The **AI Interviewer** monorepo separates object responsibilities cleanly across
 
 1. **`packages/contracts` (`@interview/contracts`):** Single source of truth for Zod schemas, runtime validators, shared domain constants (`ROLES`, `END_REASONS`, `INSIGHT_TOPICS`, `RESUME_MATCH_CATEGORIES`), and inferred TypeScript types.
 2. **`apps/api` (`@interview/api`):** Layered Express 5 + Prisma 7 backend following `routes → services → Prisma models`, backed by a centralized `AppError` hierarchy and a PostgreSQL-backed job queue (`worker.ts`).
-3. **`apps/web` (`@interview/web`):** React 19 SPA structured into screen folders (`screens/<name>/`), custom hooks (`useInterview`, `useFeedback`, `useAuthForm`), global React contexts (`AuthContext`, `ThemeContext`), an HTTP client (`lib/api.ts`), and an adapter-isolated voice transport subsystem (`VoiceSessionAdapter`).
+3. **`apps/web` (`@interview/web`):** React 19 SPA structured into screen folders (`screens/<name>/`), custom hooks (`useInterview`, `useFeedback`, `useResumeMatch`, `useAuthForm`), global React contexts (`AuthContext`, `ThemeContext`), an HTTP client (`lib/api.ts`), and an adapter-isolated voice transport subsystem (`VoiceSessionAdapter`).
 
 ---
 
@@ -38,6 +38,18 @@ classDiagram
             +requireAdmin(req, res, next)
             +adminOnly(req, res, next)
         }
+        class RateLimitMiddleware {
+            <<module rate-limit.ts>>
+            +createUserRateLimiter(options)
+            +voiceTokenLimiter
+            +nextQuestionLimiter
+            +resumeAnalyzeLimiter
+            +feedbackRetryLimiter
+        }
+        class SecurityHeadersMiddleware {
+            <<module security-headers.ts>>
+            +securityHeaders(req, res, next)
+        }
     }
 
     namespace Routes {
@@ -60,7 +72,6 @@ classDiagram
             +POST /api/sessions
             +GET /api/sessions
             +GET /api/sessions/:id
-            +GET /api/sessions/:id/turns
             +POST /api/sessions/:id/turns
             +POST /api/sessions/:id/end
             +PATCH /api/sessions/:id/keep
@@ -78,6 +89,7 @@ classDiagram
             +PATCH /api/insights/progress
         }
         class MeRouter {
+            +GET /api/me/github
             +GET /api/me/export
         }
         class AdminRouter {
@@ -121,6 +133,7 @@ classDiagram
             +evaluateTranscript(input, options)
         }
         class ResumeServices {
+            +isPdfBuffer(buffer)
             +extractTextFromPdfBuffer(buffer)
             +analyzeResumeWithAI(extractedText)
             +extractResumeHeuristically(text)
@@ -138,6 +151,10 @@ classDiagram
         class GitHubService {
             +maybeEnqueueGithubAnalysis(userId, login)
             +analyzeUserContributions(username)
+            +enrichAndSummarizeContributions(items)
+            +selectTopGitHubHighlights(contributions, max)
+            +getCandidateGithubSummary(userId, opts)
+            +getVerifiedGitHubLoginForUser(supabaseUserId)
             +handleGithubAnalyze(job)
         }
         class AdminService {
@@ -219,32 +236,41 @@ classDiagram
     }
 
     AdminAuthMiddleware --> AuthMiddleware : configures 404 mode
+    AdminAuthMiddleware --> AdminService : isAdminEmail()
     AuthRouter --> AuthMiddleware : protected by
+    AuthRouter --> AdminService : isAdminEmail()
     SessionsRouter --> SessionService : delegates
     SessionsRouter --> BriefingService : builds briefing
     SessionsRouter --> VoiceProviderService : mints token
     SessionsRouter --> InterviewerService : next question
+    SessionsRouter --> RateLimitMiddleware : voiceTokenLimiter / nextQuestionLimiter
     FeedbackRouter --> FeedbackService : delegates
+    FeedbackRouter --> RateLimitMiddleware : feedbackRetryLimiter
     ResumeRouter --> ResumeServices : extracts & parses
+    ResumeRouter --> RateLimitMiddleware : resumeAnalyzeLimiter
     ResumeMatchRouter --> ResumeMatchService : scores match
     InsightsRouter --> InsightsService : reads & updates
-    MeRouter --> SessionService : exports data
+    MeRouter --> GitHubService : getCandidateGithubSummary()
     AdminRouter --> AdminAuthMiddleware : protected by
     AdminRouter --> AdminService : queries stats
     AuthRouter --> GitHubService : triggers analysis
 
     InterviewerService --> SessionService : loads & saves turns
     InterviewerService --> BriefingService : fetches briefing
+    InterviewerService --> FeedbackService : recordNextQuestionUsage()
     FeedbackService --> EvaluatorService : evaluates transcript
+    FeedbackService --> JobQueueService : enqueues insights.refresh / retry
     BriefingService --> SessionService : recentQuestions()
     BriefingService --> ResumeServices : summarizeProfile()
+    BriefingService --> GitHubService : getVerifiedGitHubLoginForUser() / highlights
 
     SessionService --> Session : reads/writes
     SessionService --> Turn : creates/lists
     SessionService --> Job : enqueues session.ended
     FeedbackService --> Feedback : reads/upserts
-    ResumeServices --> Resume : creates/reads
-    ResumeMatchService --> ResumeMatch : creates/reads
+    ResumeRouter --> Resume : creates/reads
+    ResumeMatchRouter --> ResumeMatch : creates/reads
+    MeRouter --> User : exports profile & data
     InsightsService --> ImprovementPlan : upserts
     GitHubService --> GithubProfile : upserts
     AdminService --> User : counts
@@ -256,8 +282,8 @@ classDiagram
 
 | Layer / Module | File(s) | Responsibility |
 |---|---|---|
-| **Server Entry** | `src/server.ts` | Mounts CORS, JSON body parser, all `/api/*` routers, 404 fallback, global `errorHandler`, and starts the background worker loop. |
-| **Auth Middleware** | `src/middleware/auth.ts`, `adminAuth.ts` | Validates Supabase JWTs, links/provisions local `User` rows, populates `req.user`, and gates `/api/admin/*` with HTTP `404` for non-admins. |
+| **Server Entry** | `src/server.ts` | Mounts `securityHeaders` (`middleware/security-headers.ts`), CORS, JSON body parser, all `/api/*` routers, 404 fallback, global `errorHandler`, and starts the background worker loop. |
+| **Auth & Security Middleware** | `src/middleware/auth.ts`, `adminAuth.ts`, `rate-limit.ts`, `security-headers.ts` | Validates Supabase JWTs, links/provisions local `User` rows, gates `/api/admin/*` with HTTP `404` for non-admins, enforces per-user sliding-window rate limits (`429`), and sets defensive security headers. |
 | **Route Handlers** | `src/routes/*.ts` | Parses path/query/body inputs, enforces shape checks (`400`), invokes services, and maps results to JSON HTTP responses. |
 | **Core Services** | `src/services/*.service.ts` | Owns domain logic, ownership checks (`getOwnedSession`, `getUserResourceOr404`), Prisma transactions, and external calls to Gemini and GitHub. |
 | **Shared Guards** | `src/errors.ts` | Defines `AppError`, `NotFoundError`, and `getUserResourceOr404` so cross-user resource lookups consistently return `404`. |
@@ -303,6 +329,10 @@ classDiagram
         +status = 400
         +constructor(message = "Invalid end reason")
     }
+    class InvalidPdfError {
+        +status = 400
+        +constructor(message = "Could not read this PDF file...")
+    }
     class SessionEndedError {
         +status = 409
         +constructor(message = "This session has already ended")
@@ -320,6 +350,9 @@ classDiagram
         +constructor(message = "Question generation timed out, please try again")
     }
 
+    class NoCandidateAnswersError {
+        +evaluator.service.ts
+    }
     class UnknownRoleError {
         +rubrics.ts
     }
@@ -354,11 +387,13 @@ classDiagram
     AppError <|-- TurnTextTooLongError
     AppError <|-- InvalidTimestampError
     AppError <|-- InvalidEndReasonError
+    AppError <|-- InvalidPdfError
     AppError <|-- SessionEndedError
     AppError <|-- FeedbackRetryConflictError
     AppError <|-- VoiceProviderTimeoutError
     AppError <|-- InterviewerTimeoutError
 
+    Error <|-- NoCandidateAnswersError
     Error <|-- UnknownRoleError
     Error <|-- InvalidResourceIdError
     Error <|-- GitHubTokenMissingError
@@ -375,6 +410,9 @@ classDiagram
 |---|---|---|---|
 | `NotFoundError` | `404` | `{ success: false, message }` | `src/errors.ts` |
 | `InvalidRoleError`, `TurnTextTooLongError`, `InvalidTimestampError`, `InvalidEndReasonError` | `400` | `{ success: false, message }` | `src/services/session.service.ts` |
+| `InvalidPdfError` | `400` | `{ success: false, message }` | `src/services/pdf.service.ts` |
+| `multer.MulterError` (`LIMIT_FILE_SIZE` / other) | `413` / `400` | `{ success: false, message }` | `src/server.ts` |
+| `UserRateLimiter` exceeded (`rate-limit.ts`) | `429` | `{ success: false, message }` (+ `Retry-After`) | `src/middleware/rate-limit.ts` |
 | `SessionEndedError` | `409` | `{ success: false, message }` | `src/services/session.service.ts` |
 | `FeedbackRetryConflictError` | `409` | `{ success: false, message }` | `src/services/feedback.service.ts` |
 | `VoiceProviderTimeoutError` | `503` | `{ success: false, message }` | `src/services/voice-provider.service.ts` |
@@ -415,9 +453,11 @@ classDiagram
         +completeJob(jobId: string) Promise~void~
         +requeueJob(jobId: string, error: string, availableAt?: Date) Promise~void~
         +failJob(jobId: string, error: string) Promise~void~
+        +isMonthlySpendingCapError(err: unknown) boolean
         +isRateLimitError(err: unknown) boolean
         +isTransientError(err: unknown) boolean
-        +calculateRateLimitRetryAt(err, attempts, now) Date
+        +calculateTransientRetryAt(attempts: number, now?: Date) Date
+        +calculateRateLimitRetryAt(resetAt, attempts, now) Date
         +enqueueDailyRetentionPurge(now?: Date) Promise~void~
     }
 
@@ -445,10 +485,10 @@ classDiagram
 
 | Job Type | Enqueued By | Handler | Retry & Failure Semantics |
 |---|---|---|---|
-| `session.ended` | `session.service.ts` (`endSession`), `feedback.service.ts` (`retryFeedbackEvaluation`) | `handleSessionEnded` | Evaluates transcript via Gemini (`60 s` timeout). On transient error (429, 5xx, timeout) with `attempts < 3`, requeues (`availableAt` delayed on rate limits); after 3 attempts or permanent error, marks `Feedback.status = 'failed'`. |
+| `session.ended` | `session.service.ts` (`endSession`), `feedback.service.ts` (`retryFeedbackEvaluation`) | `handleSessionEnded` | Evaluates transcript via Gemini (`60 s` timeout). If no candidate answers exist (`NoCandidateAnswersError`), saves `Feedback.status = 'failed'` (`no_answers`) and completes without retrying. All transient errors (`429`, `5xx`, timeout) with `attempts < 3` requeue with delayed `availableAt` (`calculateTransientRetryAt`: `30s * 2^(attempt-1)` capped at `300s`, or `resetAt` on rate limit); monthly spending-cap errors (`isMonthlySpendingCapError`) or permanent errors fail immediately. |
 | `insights.refresh` | `feedback.service.ts` (`handleSessionEnded` on success) | `handleInsightsRefresh` | Synthesizes topic scores (DBMS, OOP, OS, CN, DSA, SQL, System Design) and updates `ImprovementPlan`. |
 | `retention.purge` | `worker.ts` (`enqueueDailyRetentionPurge`, once per UTC day) | `purgeExpiredSessions` | Deletes ended sessions older than 30 days where `keep = false` (NFR-11, FR-29). |
-| `github.analyze` | `github.service.ts` (`maybeEnqueueGithubAnalysis`) | `handleGithubAnalyze` | Fetches verified public GitHub contributions via REST API and caches them in `GithubProfile`; handles `GitHubRateLimitError` with delayed retry. |
+| `github.analyze` | `github.service.ts` (`maybeEnqueueGithubAnalysis`) | `handleGithubAnalyze` | Fetches up to `30` verified public GitHub PRs, filters meaningful diffs and summarizes them (`enrichAndSummarizeContributions`), and caches them in `GithubProfile` (with delayed backoff on rate limits). |
 
 ---
 
@@ -456,7 +496,7 @@ classDiagram
 
 ### 3.1 Screens, Custom Hooks, Contexts & API Client
 
-`App.tsx` wraps all routes in `ThemeProvider` and `AuthProvider`, gating candidate pages behind `ProtectedRoute`. Complex stateful workflows live inside screen-scoped custom hooks (`useInterview`, `useFeedback`, `useTurns`, `useAuthForm`), and all HTTP traffic goes through the Axios client in `lib/api.ts`.
+`App.tsx` wraps all routes in `ThemeProvider` and `AuthProvider`, gating candidate pages behind `ProtectedRoute`. Complex stateful workflows live inside screen-scoped custom hooks (`useInterview`, `useFeedback`, `useResumeMatch`, `useAuthForm`), and all HTTP traffic goes through the Axios client in `lib/api.ts`.
 
 ```mermaid
 classDiagram
@@ -510,23 +550,26 @@ classDiagram
         class ResultsScreen
         class HistoryPage
         class GuidePage
+        class ResumeMatch
         class AdminDashboard
     }
 
     namespace HooksAndClient {
         class useAuthForm {
             +mode, email, password, name
-            +handleSubmit()
-            +handleGoogleSignIn()
-            +handleGitHubSignIn()
+            +submit(e)
+            +continueWithGoogle()
+            +continueWithGitHub()
+            +handleStaySignedInChange(next)
         }
         class useInterview {
             +status, mode, turns, remainingSeconds
-            +voiceState, isMuted, audioLevel
-            +connectionFailed, loading, notFound, error
+            +isAiSpeaking, isCandidateSpeaking, isListening, isReconnecting, isTabPaused
+            +isMuted, audioLevel, connectionFailed, loading, notFound, error
             +handleTypedSubmit()
             +switchToTypedMode()
             +retryVoiceConnection()
+            +retryEnding()
             +handleEndInterview(reason?)
         }
         class useFeedback {
@@ -534,19 +577,27 @@ classDiagram
             +string error
             +boolean isLongWait
         }
-        class useTurns {
-            +Turn[] turns
-            +boolean isLoading
-            +string error
+        class useResumeMatch {
+            +resume, matches, activeMatch
+            +jobDescription, submitting, deletingId
+            +handleCheckFit(e?)
+            +handleDeleteMatch(matchId)
         }
         class ApiClient {
             <<module lib/api.ts>>
             +uploadResume(file)
             +getLatestResume()
+            +createResumeMatch(resumeId, input)
+            +getResumeMatches(resumeId)
+            +deleteResumeMatch(resumeId, matchId)
+            +getMe()
+            +deleteUserAccount()
+            +exportMyData()
+            +getMyGithubContributions()
+            +getRoles()
             +createSession(input)
             +getSessions()
             +getSession(sessionId)
-            +getTurns(sessionId)
             +postTurn(sessionId, speaker, text, latencyMs?)
             +postNextQuestion(sessionId, remainingSeconds?)
             +getVoiceToken(sessionId)
@@ -557,7 +608,6 @@ classDiagram
             +retryFeedback(sessionId)
             +getInsights()
             +updateRoadmapProgress(actionId, completed)
-            +createResumeMatch(resumeId, jobDescription)
             +getAdminStats()
         }
     }
@@ -573,6 +623,7 @@ classDiagram
     ProtectedRoute --> Dashboard
     ProtectedRoute --> Profile
     ProtectedRoute --> NewInterview
+    ProtectedRoute --> ResumeMatch
     ProtectedRoute --> InterviewRoom
     ProtectedRoute --> ResultsScreen
     ProtectedRoute --> HistoryPage
@@ -582,14 +633,15 @@ classDiagram
     Login --> useAuthForm
     InterviewRoom --> useInterview
     ResultsScreen --> useFeedback
-    ResultsScreen --> useTurns
+    ResumeMatch --> useResumeMatch
 
     useAuthForm --> AuthProvider : calls auth actions
     useInterview --> ApiClient : sessions, turns, next-question, end
     useFeedback --> ApiClient : polls getFeedback()
-    useTurns --> ApiClient : getTurns()
+    ResultsScreen --> ApiClient : getSession(), updateSessionKeep(), deleteSession(), retryFeedback()
+    useResumeMatch --> ApiClient : getLatestResume(), createResumeMatch(), getResumeMatches(), deleteResumeMatch()
     Dashboard --> ApiClient : uploadResume(), getSessions()
-    Profile --> ApiClient : getLatestResume(), resumeMatch()
+    Profile --> ApiClient : getLatestResume(), exportMyData(), getMyGithubContributions()
     NewInterview --> ApiClient : getRoles(), createSession()
     HistoryPage --> ApiClient : getSessions(), deleteSession()
     GuidePage --> ApiClient : getInsights(), updateRoadmapProgress()
@@ -602,10 +654,11 @@ classDiagram
 |---|---|---|
 | `AuthProvider` / `useAuth` | `src/context/AuthContext.tsx` | Manages Supabase Auth session state, storage persistence (`localStorage` vs `sessionStorage`), OAuth identity linking, OTP verification, and account deletion. |
 | `ThemeProvider` / `useTheme` | `src/context/ThemeContext.tsx` | Cycles and persists the 3 CSS themes (`light` = Swiss, `dark` = Haute, `graphite` = Graphite) synchronized with `index.html`. |
-| `useInterview` | `src/screens/interview-room/useInterview.ts` | Coordinates session lifecycle, countdown & 2-minute wrap-up cue, serialized turn saving (`saveQueueRef`), Gemini Live → Web Speech fallback, typed mode switching, and 9 s silence thinking prompts. |
-| `useFeedback` & `useTurns` | `src/screens/results/useFeedback.ts` | Polls `GET /api/sessions/:id/feedback` every 3 s until `ready` or `failed` (with 60 s long-wait notice) and fetches ordered transcript turns. |
+| `useInterview` | `src/screens/interview-room/useInterview.ts` | Coordinates session lifecycle, countdown & 2-minute wrap-up cue, serialized turn saving (`saveQueueRef`), Gemini Live → Web Speech fallback, typed mode switching, 9 s silence thinking prompts, and `retryEnding()`. |
+| `useFeedback` | `src/screens/results/useFeedback.ts` | Polls `GET /api/sessions/:id/feedback` every 3 s until `ready` or `failed` (with 60 s long-wait notice); `ResultsScreen` loads session metadata & turns via `getSession(sessionId)`. |
+| `useResumeMatch` / `ResumeMatch` | `src/screens/resume-match/` | Loads latest resume (`getLatestResume`), evaluates JD fit (`createResumeMatch`), manages saved match history (`getResumeMatches`, `deleteResumeMatch`), and renders category breakdowns. |
 | `InterviewRoom` | `src/screens/interview-room/InterviewRoom.tsx` | Renders `InterviewerCard`, `MicrophoneCard` (or `TypedResponseCard`), `VoiceFailureCard`, `InterviewCountdown`, `EndConfirmationDialog`, and `TranscriptPanel`. |
-| `ResultsScreen` | `src/screens/results/ResultsScreen.tsx` | Renders rubric radar chart (`Recharts`), category cards, `PerAnswerFeedbackSection`, summary stats, Markdown export, retention `Keep` toggle, and transcript drawer. |
+| `ResultsScreen` | `src/screens/results/ResultsScreen.tsx` | Renders rubric radar chart (`Recharts`), category cards, `PerAnswerFeedbackSection`, summary stats, Markdown export, retention `Keep` toggle, `retryFeedback()`, and transcript drawer. |
 
 ---
 
@@ -624,6 +677,7 @@ classDiagram
         +readonly boolean isSpeechRecognitionSupported
         +connect(sessionId: string, callbacks: VoiceAdapterCallbacks, token?: VoiceSessionToken) Promise~void~
         +setMuted(muted: boolean) void
+        +setPaused?(paused: boolean) void
         +sendText(text: string) void
         +disconnect() void
     }
@@ -703,7 +757,7 @@ classDiagram
         +stop() void
     }
 
-    class PcmCaptureWorklet {
+    class PcmCaptureProcessor {
         <<AudioWorkletProcessor>>
         +process(inputs, outputs, parameters) boolean
     }
@@ -714,7 +768,7 @@ classDiagram
     VoiceAdapterCallbacks ..> VoiceTranscriptEvent : emits
     GeminiLiveVoiceAdapter *-- TranscriptAccumulator : buffers chunks
     GeminiLiveVoiceAdapter *-- PlaybackQueue : streams 24kHz PCM out
-    GeminiLiveVoiceAdapter --> PcmCaptureWorklet : downsamples 16kHz PCM in
+    GeminiLiveVoiceAdapter --> PcmCaptureProcessor : downsamples 16kHz PCM in
 ```
 
 #### Key Voice Interface & Helper Contracts

@@ -1,11 +1,11 @@
 # White-Box Test Design Document (TS-4)
 
-> **Scope:** Basis-path white-box analysis, control-flow graphs (CFGs), cyclomatic complexity ($V(G) = E - N + 2 = P + 1$), independent path mappings, and measured statement/branch coverage after **TS-2** on `origin/main` (`6e19dae`).  
+> **Scope:** Basis-path white-box analysis, control-flow graphs (CFGs), cyclomatic complexity ($V(G) = E - N + 2 = P + 1$), independent path mappings, and measured statement/branch coverage after **TS-2** on `origin/main` (`44cadf4`).  
 > **Measurement Tool:** Vitest `v5.0.2` + `@vitest/coverage-v8@5.0.2` (external `@interview/contracts` measured with `--coverage.allowExternal=true`).
 
 ## 0. Reproducible Coverage Commands
 
-With `@vitest/coverage-v8` installed (added by TS-1, `#347`, via `bun run --filter @interview/api test:coverage`), run from `apps/api`:
+Run from `apps/api` (also wired as `bun run --filter @interview/api test:coverage` from the repo root via TS-1 `#399`):
 
 ```bash
 # 1. Core API services coverage (Functions 1–5)
@@ -15,7 +15,7 @@ bun x vitest run src/ --coverage --coverage.provider=v8 --coverage.exclude="src/
 bun x vitest run src/__tests__/whitebox-services.test.ts src/__tests__/resume-match.test.ts src/__tests__/contracts.test.ts --coverage --coverage.provider=v8 --coverage.allowExternal=true --coverage.include="**/packages/contracts/src/index.ts" --coverage.reporter=text --coverage.reporter=json
 ```
 
-Per-function statement and branch counts below are sliced directly from the generated V8 `coverage/coverage-final.json` (`statementMap` and `branchMap` entries within each function's line range). *(Until TS-1 merges into `main`, `@vitest/coverage-v8@5.0.2` was loaded via `--coverage.customProviderModule` so `package.json` and `bun.lock` remain untouched.)*
+Per-function statement and branch counts below are sliced directly from the generated V8 `coverage/coverage-final.json` (`statementMap` and `branchMap` entries within each function's line range).
 
 ---
 
@@ -27,7 +27,7 @@ Per-function statement and branch counts below are sliced directly from the gene
 | 2 | `calculateRateLimitRetryAt` | `apps/api/src/services/job-queue.service.ts:334-345` | 2 | 2 | `100.00%` (`4/4`) | `100.00%` (`6/6`) |
 | 3 | `endSession` | `apps/api/src/services/session.service.ts:322-349` | 3 | 3 | `100.00%` (`5/5`) | `100.00%` (`4/4`) |
 | 4 | `addTurn` | `apps/api/src/services/session.service.ts:244-315` | 10 | 10 | `96.00%` (`24/25`)* | `100.00%` (`25/25`) |
-| 5 | `evaluateTranscript` (result validation) | `apps/api/src/services/evaluator.service.ts:324-446` | 12 | 12 | `100.00%` (`59/59`) | `100.00%` (`55/55`) |
+| 5 | `evaluateTranscript` (result validation) | `apps/api/src/services/evaluator.service.ts:324-446` | 23 | 23 | `100.00%` (`59/59`) | `100.00%` (`55/55`) |
 | 6 | `calculateResumeMatchOverallScore` | `packages/contracts/src/index.ts:405-467` | 9 | 9 | `100.00%` (`30/30`) | `100.00%` (`17/17`) |
 
 \* In `addTurn`, line 314 (`throw new Error('Failed to record turn after retrying on unique-index conflict')`) is an unreachable TypeScript loop-exhaustion fallback because the final iteration (`attempt === MAX_RETRIES - 1`) rethrows the Prisma error directly on line 310. All `25/25` runtime branches are covered.
@@ -72,8 +72,8 @@ flowchart TD
 | Path | Node Sequence | Outcome | Exact Test Covering Path |
 |---|---|---|---|
 | **P1** | `Start -> D1(T) -> R0 -> Exit` | Monthly spending-cap `429` / `SPEND_CAP_EXCEEDED` error returns `false` immediately | `job-queue.test.ts` → `detects Gemini API JSON 429 monthly spending-cap errors and excludes them from transient/rate-limit retry` |
-| **P2** | `Start -> D1(F) -> S1 -> D2(T) -> R1 -> Exit` | Numeric status returns `true` (`429`, `500`, `599`) or `false` (`400`, `600`) | `whitebox-services.test.ts` → `isTransientError: classifies numeric HTTP status and statusCode (TS-4 P1)` |
-| **P3** | `Start -> D1(F) -> S1 -> D2(F) -> S2 -> D3(T) -> R2 -> Exit` | Non-Error string or `Error` containing `429`/`503` in message returns `true` | `whitebox-services.test.ts` → `isTransientError: classifies non-Error string values via regex status codes (TS-4 P2)` & `github.test.ts` → `requeues job on temporary Supabase admin API failure (status 503)` |
+| **P2** | `Start -> D1(F) -> S1 -> D2(T) -> R1 -> Exit` | Numeric status returns `true` (`429`, `500`, `599`) or `false` (`400`, `600`) | `whitebox-services.test.ts` → `isTransientError: classifies numeric HTTP status and statusCode (TS-4 P1)` & `github.test.ts` → `requeues job on temporary Supabase admin API failure (status 503)` |
+| **P3** | `Start -> D1(F) -> S1 -> D2(F) -> S2 -> D3(T) -> R2 -> Exit` | `Error` message or non-Error string matching `/\b(429|5\d{2})\b/` returns `true` | `whitebox-services.test.ts` → `isTransientError: classifies non-Error string values via regex status codes (TS-4 P2)`, `feedback.test.ts` → `identifies HTTP 429 as transient` & `identifies HTTP 5xx (500–599) as transient, but not arbitrary codes > 599` |
 | **P4** | `Start -> D1(F) -> S1 -> D2(F) -> S2 -> D3(F) -> D4(T) -> R3 -> Exit` | `Error` matching transient keywords (`timed out`, `timeout`, `aborted`, `econnreset`, `econnrefused`, `resource_exhausted`, `unavailable`, `deadline_exceeded`) returns `true` | `whitebox-services.test.ts` → `isTransientError: classifies Error messages containing transient network/timeout keywords (TS-4 P4)` |
 | **P5** | `Start -> D1(F) -> S1 -> D2(F) -> S2 -> D3(F) -> D4(F) -> R4 -> Exit` | Permanent error (`Invalid JSON schema`, `code 5000`) returns `false` | `whitebox-services.test.ts` → `isTransientError: returns false for permanent Error messages (TS-4 P5)` |
 
@@ -106,8 +106,8 @@ flowchart TD
 
 | Path | Node Sequence | Outcome | Exact Test Covering Path |
 |---|---|---|---|
-| **P1** | `Start -> S1 -> D1(T) -> R1 -> Exit` | Returns future `resetAt` timestamp verbatim | `whitebox-services.test.ts` → `calculateRateLimitRetryAt: returns future resetAt timestamp verbatim (TS-4 P1)` & `github.test.ts` → `uses resetAt timestamp when valid and in the future` |
-| **P2** | `Start -> S1 -> D1(F) -> S2 -> Exit` | Falls back to bounded exponential backoff via `calculateTransientRetryAt` (`30s`, `60s`, `120s`, capped at `300s`) when `resetAt` is `undefined`, invalid `Date`, or in the past | `whitebox-services.test.ts` → `calculateRateLimitRetryAt: computes bounded exponential backoff for past/invalid/undefined resetAt and default now (TS-4 P2)` & `github.test.ts` → `caps exponential backoff at 5 minutes (300s)` |
+| **P1** | `Start -> S1 -> D1(T) -> R1 -> Exit` | Returns future `resetAt` timestamp verbatim | `whitebox-services.test.ts` → `calculateRateLimitRetryAt: returns future resetAt timestamp verbatim (TS-4 P1)` & `github.test.ts` → `uses valid future resetAt when provided` |
+| **P2** | `Start -> S1 -> D1(F) -> S2 -> Exit` | Falls back to bounded exponential backoff via `calculateTransientRetryAt` (`30s`, `60s`, `120s`, capped at `300s`) when `resetAt` is `undefined`, invalid `Date`, or in the past | `whitebox-services.test.ts` → `calculateRateLimitRetryAt: computes bounded exponential backoff for past/invalid/undefined resetAt and default now (TS-4 P2)` & `github.test.ts` → `falls back to bounded exponential backoff when resetAt is absent, invalid, or in the past` |
 
 ---
 
@@ -217,66 +217,114 @@ flowchart TD
 - **Source:** [`apps/api/src/services/evaluator.service.ts`](../../apps/api/src/services/evaluator.service.ts#L324-L446)
 - **Measured Coverage:** Statements `59/59` (`100.00%`), Branches `55/55` (`100.00%`); Per-answer validation block (`L368-L445`): Statements `43/43` (`100.00%`), Branches `42/42` (`100.00%`)
 
-### Control-Flow Graph
+### Control-Flow Graph (Per-Decision Decomposition)
+
+Every control-flow decision in `L324-L446` (`try/catch`, `if`, `else if`, `for`) is given its own predicate node (`D1`–`D22`):
 
 ```mermaid
 flowchart TD
-  Start(["Start (raw result.text)"]) --> D1{"D1: JSON.parse(text) ok"}
+  Start(["Start (raw result.text)"]) --> D1{"D1: try JSON.parse(text) ok"}
   D1 -- "False" --> ErrJson["throw invalid JSON Error"]
   ErrJson --> Exit(["Exit"])
-  D1 -- "True" --> D2{"D2: Evaluation.parse or baseOnly ok"}
-  D2 -- "False" --> ErrSchema["rethrow ZodError"]
+  D1 -- "True" --> D2{"D2: try Evaluation.parse(json) ok"}
+  D2 -- "True" --> D4{"D4: sorted categories !== rubric"}
+  D2 -- "False" --> D3{"D3: !requirePerAnswer && object with summary & scores"}
+  D3 -- "False" --> ErrSchema["rethrow ZodError"]
   ErrSchema --> Exit
-  D2 -- "True" --> D3{"D3: sorted categories match rubric"}
-  D3 -- "False" --> ErrRub["throw rubric mismatch Error"]
+  D3 -- "True" --> S_base["baseOnly.parse(json); set evaluation without perAnswer"]
+  S_base --> D4
+  D4 -- "True" --> ErrRub["throw rubric mismatch Error"]
   ErrRub --> Exit
-  D3 -- "True" --> D4{"D4: requirePerAnswer && !perAnswer"}
-  D4 -- "True" --> ErrMissPA["throw missing per-answer Error"]
+  D4 -- "False" --> D5{"D5: requirePerAnswer && !perAnswer"}
+  D5 -- "True" --> ErrMissPA["throw missing per-answer Error"]
   ErrMissPA --> Exit
-  D4 -- "False" --> D5{"D5: evaluation.perAnswer present"}
-  D5 -- "False" --> RetOk["return evaluation"]
+  D5 -- "False" --> D6{"D6: evaluation.perAnswer present"}
+  D6 -- "False" --> RetOk["return evaluation"]
   RetOk --> Exit
-  D5 -- "True" --> D6{"D6: requirePerAnswer count != expected"}
-  D6 -- "True" --> ErrCnt["throw count mismatch Error"]
-  ErrCnt --> Exit
-  D6 -- "False" --> D7{"D7: loop i < perAnswer.length"}
-  D7 -- "True" --> D8{"D8: expected & fields & question match ok"}
-  D8 -- "True" --> PushV["validPerAnswer.push(item)"]
-  PushV --> D7
-  D8 -- "False" --> D9{"D9: options.requirePerAnswer"}
-  D9 -- "True" --> ErrItem["throw issue Error"]
+  D6 -- "True" --> S_init["init expectedQuestions, validPerAnswer, issues"]
+  S_init --> D7{"D7: options.requirePerAnswer"}
+  D7 -- "False" --> D10{"D10: for i < perAnswer.length"}
+  D7 -- "True" --> D8{"D8: perAnswer.length < expected.length"}
+  D8 -- "True" --> ErrInc["throw Incomplete count Error"]
+  ErrInc --> Exit
+  D8 -- "False" --> D9{"D9: perAnswer.length > expected.length"}
+  D9 -- "True" --> ErrTooMany["throw Too many count Error"]
+  ErrTooMany --> Exit
+  D9 -- "False" --> D10
+  D10 -- "False" --> D20{"D20: perAnswer.length < expected.length"}
+  D10 -- "True" --> D11{"D11: expected === undefined"}
+  D11 -- "True" --> SetI1["issue = no corresponding answer"]
+  SetI1 --> D18{"D18: if (issue)"}
+  D11 -- "False" --> D12{"D12: expected === null"}
+  D12 -- "True" --> SetI2["issue = no preceding question"]
+  SetI2 --> D18
+  D12 -- "False" --> D13{"D13: !item.question?.trim()"}
+  D13 -- "True" --> SetI3["issue = missing question"]
+  SetI3 --> D18
+  D13 -- "False" --> D14{"D14: !item.summary?.trim()"}
+  D14 -- "True" --> SetI4["issue = missing summary"]
+  SetI4 --> D18
+  D14 -- "False" --> D15{"D15: strengths invalid or empty"}
+  D15 -- "True" --> SetI5["issue = missing non-empty strength"]
+  SetI5 --> D18
+  D15 -- "False" --> D16{"D16: improvements invalid or empty"}
+  D16 -- "True" --> SetI6["issue = missing non-empty improvement"]
+  SetI6 --> D18
+  D16 -- "False" --> D17{"D17: !normalizedReturned || !expected.includes(returned)"}
+  D17 -- "True" --> SetI7["issue = question mismatch"]
+  SetI7 --> D18
+  D17 -- "False" --> D18
+  D18 -- "True" --> D19{"D19: options.requirePerAnswer"}
+  D18 -- "False" --> PushV["validPerAnswer.push(item)"]
+  PushV --> D10
+  D19 -- "True" --> ErrItem["throw Error(issue)"]
   ErrItem --> Exit
-  D9 -- "False" --> PushI["issues.push(issue)"]
-  PushI --> D7
-  D7 -- "False" --> D10{"D10: perAnswer.length < expected.length"}
-  D10 -- "True" --> AddInc["issues.push(Incomplete)"]
-  AddInc --> D11{"D11: issues.length > 0"}
-  D10 -- "False" --> D11
-  D11 -- "True" --> LogW["console.warn issues; set perAnswer = validPerAnswer"]
-  LogW --> RetOk
-  D11 -- "False" --> RetOk
+  D19 -- "False" --> PushI["issues.push(issue)"]
+  PushI --> D10
+  D20 -- "True" --> AddInc["issues.push(Incomplete)"]
+  AddInc --> D21{"D21: issues.length > 0"}
+  D20 -- "False" --> D21
+  D21 -- "True" --> D22{"D22: for issue of issues"}
+  D21 -- "False" --> AssignPA["evaluation.perAnswer = validPerAnswer"]
+  D22 -- "True" --> LogW["console.warn(issue)"]
+  LogW --> D22
+  D22 -- "False" --> AssignPA
+  AssignPA --> RetOk
 ```
 
 ### Cyclomatic Complexity
 
-- Nodes ($N$) = `24`, Edges ($E$) = `34`, Predicate nodes ($P$) = `11` (`D1`–`D11`)
-- $V(G) = E - N + 2 = 34 - 24 + 2 = 12$
-- $V(G) = P + 1 = 11 + 1 = 12$
+- Nodes ($N$) = `46`, Edges ($E$) = `67`, Predicate nodes ($P$) = `22` (`D1`–`D22`)
+- $V(G) = E - N + 2 = 67 - 46 + 2 = 23$
+- $V(G) = P + 1 = 22 + 1 = 23$
 
-### Independent Paths & Test Mapping
+### Independent Paths & Test Mapping (`P1`–`P23`)
 
-| Path | Condition Exercised | Exact Test Covering Path |
+| Path | Decision Branch Exercised | Exact Test Covering Path |
 |---|---|---|
-| **P1** | `D1(F)` — Malformed non-JSON output throws | `evaluator.test.ts` → `given a reply that is not JSON, then it fails` |
-| **P2** | `D1(T), D2(F)` — Out-of-range scores or invalid Zod schema throws | `evaluator.test.ts` → `given scores outside 1–5 or a missing category, then it fails` |
-| **P3** | `D1(T), D2(T), D3(F)` — Score categories differ from role rubric | `evaluator.test.ts` → `given scores outside 1–5 or a missing category, then it fails` |
-| **P4** | `D3(T), D4(T)` — Missing `perAnswer` when `requirePerAnswer: true` throws | `evaluator.test.ts` → `strictly enforces perAnswer when options.requirePerAnswer is true` |
-| **P5** | `D4(F), D5(F)` — Omitted `perAnswer` allowed when `requirePerAnswer` is `false` (`baseOnly` fallback supported) | `evaluator.test.ts` → `maintains backward compatibility when perAnswer is omitted and requirePerAnswer is false` |
-| **P6** | `D5(T), D6(T)` — Fewer or more `perAnswer` entries than candidate answers when `requirePerAnswer: true` | `whitebox-services.test.ts` → `evaluateTranscript: throws when requirePerAnswer is true and too many perAnswer entries exist (TS-4 P6)` & `evaluator.test.ts` → `strictly enforces perAnswer when options.requirePerAnswer is true` |
-| **P7** | `D6(F), D7(T), D8(T), D7(F), D10(F), D11(F)` — All per-answer entries match questions cleanly | `evaluator.test.ts` → `accepts correct question-answer pairing` & `handles multi-turn conversation preserving question-answer pairing and order` |
-| **P8** | `D8(F), D9(T)` — Invalid item (`empty question`, `empty summary`, `wrong question`, `null` expected question) throws under `requirePerAnswer: true` | `evaluator.test.ts` → `rejects when a perAnswer entry has an empty question and requirePerAnswer is true`, `rejects a wrong question for an answer when requirePerAnswer is true`, `rejects candidate answer without a preceding interviewer question when requirePerAnswer is true` |
-| **P9** | `D8(F [expected undefined/null, blank fields]), D9(F), D10(T), D11(T)` — Non-strict mode filters invalid entries, records incomplete warning, and preserves valid items | `whitebox-services.test.ts` → `evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)` & `evaluator.test.ts` → `retains valid entries when another entry has a wrong question` |
-| **P10–P12** | Loop repetition variants (`0` iterations / `k >= 2` mixed valid & invalid entries / `D10(F)+D11(T)`) | `evaluator.test.ts` → `retains valid entries when another entry has a wrong question` & `groups consecutive candidate turns into one answer` |
+| **P1** | `D1(F) -> ErrJson` — Malformed non-JSON output throws | `evaluator.test.ts` → `given a reply that is not JSON, then it fails` |
+| **P2** | `D1(T), D2(F), D3(F) -> ErrSchema` — Invalid schema throws `ZodError` | `evaluator.test.ts` → `given scores outside 1–5 or a missing category, then it fails` |
+| **P3** | `D1(T), D2(F), D3(T) -> S_base` — Malformed `perAnswer` degrades gracefully when non-strict | `evaluator.test.ts` → `gracefully degrades to undefined perAnswer when perAnswer has schema errors and requirePerAnswer is false` |
+| **P4** | `D1(T), D2(T), D4(T) -> ErrRub` — Rubric category mismatch throws | `evaluator.test.ts` → `given scores outside 1–5 or a missing category, then it fails` |
+| **P5** | `D4(F), D5(T) -> ErrMissPA` — Missing `perAnswer` when `requirePerAnswer: true` throws | `evaluator.test.ts` → `strictly enforces perAnswer when options.requirePerAnswer is true` |
+| **P6** | `D5(F), D6(F) -> RetOk` — Omitted `perAnswer` returns immediately when non-strict | `evaluator.test.ts` → `maintains backward compatibility when perAnswer is omitted and requirePerAnswer is false` |
+| **P7** | `D6(T), D7(T), D8(T) -> ErrInc` — Fewer `perAnswer` items than expected throws in strict mode | `evaluator.test.ts` → `rejects when perAnswer feedback has incomplete answer coverage and requirePerAnswer is true` |
+| **P8** | `D7(T), D8(F), D9(T) -> ErrTooMany` — More `perAnswer` items than expected throws in strict mode | `whitebox-services.test.ts` → `evaluateTranscript: throws when requirePerAnswer is true and too many perAnswer entries exist (TS-4 P6)` |
+| **P9** | `D7(T), D8(F), D9(F), D10(T)->D11..D17(F)->D18(F)->PushV->D10(F)->D20(F)->D21(F)` — All entries valid in strict mode | `evaluator.test.ts` → `accepts correct question-answer pairing` |
+| **P10** | `D7(F), D10(T), D11(T)->SetI1->D18(T)->D19(F)->PushI` — Extra `perAnswer` item (`expected === undefined`) warned & filtered | `whitebox-services.test.ts` → `evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)` |
+| **P11** | `D11(F), D12(T)->SetI2->D18(T)->D19(T)->ErrItem` — Orphaned candidate answer (`expected === null`) throws in strict mode | `evaluator.test.ts` → `rejects candidate answer without a preceding interviewer question when requirePerAnswer is true` |
+| **P12** | `D12(F), D13(T)->SetI3->D18(T)->D19(T)->ErrItem` — Empty `item.question` throws in strict mode | `evaluator.test.ts` → `rejects when a perAnswer entry has an empty question and requirePerAnswer is true` |
+| **P13** | `D13(F), D14(T)->SetI4->D18(T)->D19(T)->ErrItem` — Empty `item.summary` throws in strict mode | `evaluator.test.ts` → `rejects when a perAnswer entry has an empty summary and requirePerAnswer is true` |
+| **P14** | `D14(F), D15(T)->SetI5->D18(T)->D19(F)->PushI` — Empty/whitespace-only `strengths` warned & filtered | `whitebox-services.test.ts` → `evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)` |
+| **P15** | `D15(F), D16(T)->SetI6->D18(T)->D19(F)->PushI` — Empty/whitespace-only `improvements` warned & filtered | `whitebox-services.test.ts` → `evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)` |
+| **P16** | `D16(F), D17(T)->SetI7->D18(T)->D19(T)->ErrItem` — Wrong question text throws in strict mode | `evaluator.test.ts` → `rejects a wrong question for an answer when requirePerAnswer is true` |
+| **P17** | `D17(T)->SetI7->D18(T)->D19(F)->PushI` + `D18(F)->PushV` + `D20(F)` + `D21(T)` — Wrong question filtered while valid entry retained | `evaluator.test.ts` → `retains valid entries when another entry has a wrong question` |
+| **P18** | `D7(F), D10(T)..D18(F), D10(F), D20(T)->AddInc->D21(T)->D22(T)->LogW` — Incomplete count appends warning in non-strict mode | `evaluator.test.ts` → `retains valid perAnswer entries when feedback coverage is incomplete and requirePerAnswer is false` |
+| **P19** | `D12(T)->SetI2->D18(T)->D19(F)->PushI` — Orphaned answer (`expected === null`) filtered cleanly in non-strict mode | `whitebox-services.test.ts` → `evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)` |
+| **P20** | `D13(T)->SetI3->D18(T)->D19(F)->PushI` — Blank `item.question` filtered cleanly in non-strict mode | `whitebox-services.test.ts` → `evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)` |
+| **P21** | `D14(T)->SetI4->D18(T)->D19(F)->PushI` — Blank `item.summary` filtered cleanly in non-strict mode | `whitebox-services.test.ts` → `evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)` |
+| **P22** | `D10(T)` multi-iteration (`k >= 2` valid items) + `D21(F)` | `evaluator.test.ts` → `handles multi-turn conversation preserving question-answer pairing and order` & `groups consecutive candidate turns into one answer` |
+| **P23** | `D22(T)` multi-iteration warning loop (`issues.length > 1` -> warns every issue -> `D22(F)`) | `whitebox-services.test.ts` → `evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)` |
 
 ---
 
