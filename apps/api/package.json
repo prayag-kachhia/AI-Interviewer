@@ -9,6 +9,7 @@
     "start": "bun src/server.ts",
     "db:migrate": "prisma migrate deploy",
     "test": "vitest run src/",
+    "test:coverage": "vitest run src/ --coverage",
     "typecheck": "tsc --noEmit -p .",
     "db:generate": "prisma generate",
     "postinstall": "prisma generate",
@@ -44,6 +45,7 @@
     "@types/node": "^26.6.2",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "@vitest/coverage-v8": "5.0.2",
     "supertest": "^7.3.0",
     "typescript": "~6.0.3",
     "vitest": "^5.0.2"
