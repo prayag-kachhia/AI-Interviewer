@@ -45,7 +45,6 @@ vi.mock('../services/interviewer.service', async (importOriginal: () => Promise<
   };
 });
 
-
 vi.mock('../services/pdf.service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/pdf.service')>();
   return {

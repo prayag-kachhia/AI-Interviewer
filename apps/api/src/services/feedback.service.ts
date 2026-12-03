@@ -45,12 +45,20 @@ export class FeedbackRetryConflictError extends AppError {
   }
 }
 
+export interface ModelTokenBreakdownEntry {
+  promptTokens: number;
+  outputTokens: number;
+  callCount?: number;
+}
+
 export interface TokenUsage {
   promptTokens: number;
   outputTokens: number;
   totalTokens: number;
   candidatesTokens?: number;
   thoughtsTokens?: number;
+  model?: string;
+  modelBreakdown?: Record<string, ModelTokenBreakdownEntry>;
 }
 
 export interface StoredFeedbackUsage {
@@ -80,7 +88,8 @@ export interface SaveFeedbackParams {
  */
 export function mergeNextQuestionUsage(
   existingUsage: unknown,
-  newTokens: EvaluationUsageMetadata
+  newTokens: EvaluationUsageMetadata,
+  modelUsed?: string
 ): StoredFeedbackUsage {
   const current = (typeof existingUsage === 'object' && existingUsage !== null
     ? existingUsage
@@ -109,12 +118,44 @@ export function mergeNextQuestionUsage(
 
   const hasNQThoughts = nqThoughts > 0 || prevNQ.thoughtsTokens !== undefined || newTokens.thoughtsTokenCount !== undefined;
 
+  let modelBreakdown: Record<string, ModelTokenBreakdownEntry> | undefined = prevNQ.modelBreakdown
+    ? Object.fromEntries(
+        Object.entries(prevNQ.modelBreakdown).map(([k, v]) => [k, { ...v }])
+      )
+    : undefined;
+
+  if (modelUsed) {
+    if (!modelBreakdown) {
+      modelBreakdown = {};
+      if (prevNQ.model && prevNQ.callCount > 0) {
+        modelBreakdown[prevNQ.model] = {
+          promptTokens: prevNQ.promptTokens,
+          outputTokens: prevNQ.outputTokens,
+          callCount: prevNQ.callCount,
+        };
+      }
+    }
+    const existingEntry = modelBreakdown[modelUsed] ?? {
+      promptTokens: 0,
+      outputTokens: 0,
+      callCount: 0,
+    };
+    modelBreakdown[modelUsed] = {
+      promptTokens: existingEntry.promptTokens + newPrompt,
+      outputTokens: existingEntry.outputTokens + newOutput,
+      callCount: (existingEntry.callCount ?? 0) + 1,
+    };
+  }
+
+  const resolvedModel = modelUsed ?? prevNQ.model;
   const nextQuestion: TokenUsage & { callCount: number } = {
     promptTokens: nqPrompt,
     outputTokens: nqOutput,
     totalTokens: nqTotal,
     callCount: prevNQ.callCount + 1,
     ...(hasNQThoughts ? { thoughtsTokens: nqThoughts, candidatesTokens: nqCandidates } : {}),
+    ...(resolvedModel ? { model: resolvedModel } : {}),
+    ...(modelBreakdown ? { modelBreakdown } : {}),
   };
 
   const evalUsage = current.evaluator;
@@ -143,7 +184,8 @@ export function mergeNextQuestionUsage(
  */
 export function mergeEvaluatorUsage(
   existingUsage: unknown,
-  evaluatorTokens: EvaluationUsageMetadata
+  evaluatorTokens: EvaluationUsageMetadata,
+  modelUsed?: string
 ): StoredFeedbackUsage {
   const current = (typeof existingUsage === 'object' && existingUsage !== null
     ? existingUsage
@@ -162,6 +204,7 @@ export function mergeEvaluatorUsage(
     outputTokens: evalOutput,
     totalTokens: evalTotal,
     ...(hasEvalThoughts ? { thoughtsTokens: evalThoughts, candidatesTokens: evalCandidates } : {}),
+    ...(modelUsed ? { model: modelUsed } : {}),
   };
 
   const nqUsage = current.nextQuestion;
@@ -193,7 +236,8 @@ export function mergeEvaluatorUsage(
  */
 export async function recordNextQuestionUsage(
   sessionId: string,
-  usageMetadata: EvaluationUsageMetadata
+  usageMetadata: EvaluationUsageMetadata,
+  modelUsed?: string
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
     // 1. Synchronize using an exclusive row-level lock on the session row (FOR UPDATE).
@@ -225,7 +269,7 @@ export async function recordNextQuestionUsage(
       return;
     }
 
-    const updatedUsage = mergeNextQuestionUsage(existing?.usage, usageMetadata);
+    const updatedUsage = mergeNextQuestionUsage(existing?.usage, usageMetadata, modelUsed);
 
     if (existing) {
       // Atomic guard: only update if feedback status is still pending
@@ -369,7 +413,7 @@ export async function handleSessionEnded(job: Job, options: EvaluatorOptions = {
     });
 
     const combinedUsage = evaluation.usageMetadata
-      ? mergeEvaluatorUsage(existingFeedback?.usage, evaluation.usageMetadata)
+      ? mergeEvaluatorUsage(existingFeedback?.usage, evaluation.usageMetadata, evaluation.modelUsed)
       : (existingFeedback?.usage as StoredFeedbackUsage | undefined);
 
     await saveFeedback({

@@ -1,16 +1,23 @@
-import { GoogleGenAI, Type, type Schema } from '@google/genai';
+import { Type, type Schema } from '@google/genai';
 import type { User, UserIdentity } from '@supabase/supabase-js';
 import { z } from 'zod';
 import {
   GitHubContribution as GitHubContributionSchema,
+  GitHubContributionSummaryItem as GitHubContributionSummaryItemSchema,
   GitHubContributionsSummary,
-  type GitHubContribution,
-  type GitHubContributionSummaryItem,
+} from '@interview/contracts';
+import type {
+  GitHubContribution,
+  GitHubContributionSummaryItem,
 } from '@interview/contracts';
 import type { Job } from '../generated/prisma/client';
 import prisma from '../db';
 import { getSupabaseClient } from '../supabase';
 import { JOB_TYPES } from './job-types';
+import {
+  DEFAULT_GEMINI_TEXT_MODEL,
+  generateTextWithFallback,
+} from './gemini-client';
 
 export const GITHUB_API_BASE_URL = 'https://api.github.com';
 export const DEFAULT_MAX_CONTRIBUTIONS = 30;
@@ -18,8 +25,8 @@ export const MIN_MEANINGFUL_DIFF_LINES = 20;
 export const ACTIVE_REPO_MONTHS = 24;
 export const MAX_SUMMARY_BATCH_SIZE = 15;
 export const MAX_BRIEFING_GITHUB_HIGHLIGHTS = 3;
-export const GITHUB_SUMMARY_TIMEOUT_MS = 15_000;
-const DEFAULT_GITHUB_SUMMARY_MODEL = 'gemini-3.8-flash';
+export const GITHUB_SUMMARY_TIMEOUT_MS = 22_000;
+const DEFAULT_GITHUB_SUMMARY_MODEL = DEFAULT_GEMINI_TEXT_MODEL;
 
 // Re-export shared contribution type (FR-10, VM-12 / VM-13)
 export type { GitHubContribution };
@@ -739,33 +746,25 @@ async function generateGitHubSummariesWithGemini(
   prompt: string,
   timeoutMs: number
 ): Promise<{ text: string }> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const isPlaceholderKey =
-    !apiKey || apiKey === 'AIzaSy...' || (apiKey.startsWith('AIzaSy...') && apiKey.length < 20);
-
-  if (isPlaceholderKey) {
-    throw new Error('GEMINI_API_KEY is not configured or is placeholder');
-  }
-
-  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: timeoutMs } });
   const model =
     process.env.GEMINI_EVAL_MODEL?.trim() ||
     process.env.GEMINI_RESUME_MODEL?.trim() ||
     DEFAULT_GITHUB_SUMMARY_MODEL;
 
-  const response = await ai.models.generateContent({
+  const result = await generateTextWithFallback({
+    service: 'github-summary',
     model,
     contents: prompt,
     config: {
       responseMimeType: 'application/json',
       responseSchema: githubSummariesSchema(),
       temperature: 0.2,
-      abortSignal: AbortSignal.timeout(timeoutMs),
     },
+    timeoutMs,
   });
 
   return {
-    text: response.text ?? '',
+    text: result.text,
   };
 }
 

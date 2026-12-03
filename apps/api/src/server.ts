@@ -50,7 +50,7 @@ app.use('/api', (_req: Request, res: Response) => {
 // with an HTML page that includes the stack trace.
 export function errorHandler(
   err: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction
 ): void {
@@ -58,14 +58,27 @@ export function errorHandler(
     res.status(err.status).json({ success: false, message: err.message });
     return;
   }
+
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
-      res.status(413).json({
-        success: false,
-        message: 'File too large. Maximum allowed size is 5 MB.',
-      });
+      const sendFileSizeError = () => {
+        if (!res.headersSent) {
+          res.status(413).json({
+            success: false,
+            message: 'File too large. Maximum allowed size is 5 MB.',
+          });
+        }
+      };
+
+      if (!req.readableEnded) {
+        req.once('end', sendFileSizeError);
+        req.resume();
+      } else {
+        sendFileSizeError();
+      }
       return;
     }
+
     res.status(400).json({ success: false, message: err.message });
     return;
   }

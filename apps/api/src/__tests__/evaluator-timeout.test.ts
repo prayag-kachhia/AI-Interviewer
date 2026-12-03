@@ -50,6 +50,9 @@ describe('evaluator timeout', () => {
     ).rejects.toThrow('stopped by the test');
 
     expect(sdk.options).toEqual([expect.objectContaining({ httpOptions: { timeout: EVALUATION_TIMEOUT_MS } })]);
-    expect(sdk.configs).toEqual([expect.objectContaining({ abortSignal: expect.any(AbortSignal) })]);
+    expect(sdk.configs).toHaveLength(2);
+    for (const cfg of sdk.configs) {
+      expect(cfg).toEqual(expect.objectContaining({ abortSignal: expect.any(AbortSignal) }));
+    }
   });
 });

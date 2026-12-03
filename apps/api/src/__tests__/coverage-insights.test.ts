@@ -230,7 +230,7 @@ describe('insights.service: remaining paths', () => {
         await expect(refreshInsightsForUser(USER_ID)).rejects.toThrow(
           'The insights generator did not return valid JSON'
         );
-        expect(sdk.generateContent.mock.calls[0][0].model).toBe('gemini-3.8-flash');
+        expect(sdk.generateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
         expect(prisma.improvementPlan.upsert).not.toHaveBeenCalled();
       });
     });

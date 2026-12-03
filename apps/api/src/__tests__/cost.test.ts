@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('../db', () => ({ default: {} }));
 import {
   calculateTokenCost,
   calculateLiveAudioEstimate,
@@ -10,20 +12,24 @@ import {
   DEFAULT_PRICING,
   DEFAULT_LIVE_AUDIO_CONFIG,
 } from '../../scripts/cost';
-import type { StoredFeedbackUsage } from '../services/feedback.service';
+import {
+  mergeEvaluatorUsage,
+  mergeNextQuestionUsage,
+  type StoredFeedbackUsage,
+} from '../services/feedback.service';
 
 describe('Cost Script Calculation Functions (S-8 / NFR-16 / OI-2)', () => {
   describe('calculateTokenCost', () => {
-    it('calculates USD and INR accurately for gemini-3.8-flash published rates', () => {
-      // 1,000,000 prompt tokens = $0.75, 1,000,000 output tokens = $3.75
+    it('calculates USD and INR accurately for gemini-4-hydrogen published rates', () => {
+      // 1,000,000 prompt tokens = $1.50, 1,000,000 output tokens = $7.50
       const { costUSD, costINR } = calculateTokenCost(1_000_000, 1_000_000, DEFAULT_PRICING);
-      expect(costUSD).toBeCloseTo(4.5, 5);
-      expect(costINR).toBeCloseTo(4.5 * 84.0, 3);
+      expect(costUSD).toBeCloseTo(9.0, 5);
+      expect(costINR).toBeCloseTo(9.0 * 84.0, 3);
     });
 
     it('calculates typical evaluation tokens correctly (1,450 prompt, 520 output)', () => {
       const { costUSD, costINR } = calculateTokenCost(1450, 520, DEFAULT_PRICING);
-      const expectedUSD = (1450 / 1_000_000) * 0.75 + (520 / 1_000_000) * 3.75;
+      const expectedUSD = (1450 / 1_000_000) * 1.50 + (520 / 1_000_000) * 7.50;
       expect(costUSD).toBeCloseTo(expectedUSD, 6);
       expect(costINR).toBeCloseTo(expectedUSD * 84.0, 4);
     });
@@ -68,20 +74,20 @@ describe('Cost Script Calculation Functions (S-8 / NFR-16 / OI-2)', () => {
     it('computes combined cost and verifies compliance against proposed ₹25 budget ceiling', () => {
       const summary = calculateInterviewCost(sampleUsage);
 
-      // Evaluator: 1450 * 0.75/1M + 520 * 3.75/1M = $0.0010875 + $0.00195 = $0.0030375
-      expect(summary.evaluator.costUSD).toBeCloseTo(0.0030375, 5);
-      // NextQuestion: 1800 * 0.75/1M + 300 * 3.75/1M = $0.00135 + $0.001125 = $0.002475
-      expect(summary.nextQuestion.costUSD).toBeCloseTo(0.002475, 5);
+      // Evaluator: 1450 * 1.50/1M + 520 * 7.50/1M = $0.002175 + $0.0039 = $0.006075
+      expect(summary.evaluator.costUSD).toBeCloseTo(0.006075, 5);
+      // NextQuestion: 1800 * 1.50/1M + 300 * 7.50/1M = $0.0027 + $0.00225 = $0.00495
+      expect(summary.nextQuestion.costUSD).toBeCloseTo(0.00495, 5);
 
-      // Combined text = $0.0055125 (~₹0.46)
-      expect(summary.textTotal.costUSD).toBeCloseTo(0.0055125, 5);
-      expect(summary.textTotal.costINR).toBeCloseTo(0.0055125 * 84.0, 3);
+      // Combined text = $0.011025 (~₹0.93)
+      expect(summary.textTotal.costUSD).toBeCloseTo(0.011025, 5);
+      expect(summary.textTotal.costINR).toBeCloseTo(0.011025 * 84.0, 3);
 
       // Projected Live Audio = ~$0.135 (~₹11.34)
       expect(summary.liveAudioEstimate.totalCostUSD).toBeCloseTo(0.135, 3);
 
-      // Grand Total = ~$0.1405 (~₹11.80)
-      expect(summary.grandTotalUSD).toBeCloseTo(0.0055125 + 0.135, 3);
+      // Grand Total = ~$0.1460 (~₹12.27)
+      expect(summary.grandTotalUSD).toBeCloseTo(0.011025 + 0.135, 3);
       expect(summary.grandTotalINR).toBeLessThan(15.0);
 
       // Proposed ceiling is ₹25.0
@@ -123,27 +129,27 @@ describe('Cost Script Calculation Functions (S-8 / NFR-16 / OI-2)', () => {
 
       const summary = calculateInterviewCost(usageWithThoughts);
 
-      // Evaluator: 1450 in @ 0.75/1M ($0.0010875) + 550 out @ 3.75/1M ($0.0020625) = $0.00315
-      expect(summary.evaluator.costUSD).toBeCloseTo(0.00315, 6);
-      expect(summary.evaluator.costINR).toBeCloseTo(0.00315 * 84.0, 4);
+      // Evaluator: 1450 in @ 1.50/1M ($0.002175) + 550 out @ 7.50/1M ($0.004125) = $0.0063
+      expect(summary.evaluator.costUSD).toBeCloseTo(0.0063, 6);
+      expect(summary.evaluator.costINR).toBeCloseTo(0.0063 * 84.0, 4);
       expect(summary.evaluator.thoughtsTokens).toBe(100);
       expect(summary.evaluator.candidatesTokens).toBe(450);
 
-      // NextQuestion: 1800 in @ 0.75/1M ($0.00135) + 350 out @ 3.75/1M ($0.0013125) = $0.0026625
-      expect(summary.nextQuestion.costUSD).toBeCloseTo(0.0026625, 6);
-      expect(summary.nextQuestion.costINR).toBeCloseTo(0.0026625 * 84.0, 4);
+      // NextQuestion: 1800 in @ 1.50/1M ($0.0027) + 350 out @ 7.50/1M ($0.002625) = $0.005325
+      expect(summary.nextQuestion.costUSD).toBeCloseTo(0.005325, 6);
+      expect(summary.nextQuestion.costINR).toBeCloseTo(0.005325 * 84.0, 4);
       expect(summary.nextQuestion.thoughtsTokens).toBe(50);
       expect(summary.nextQuestion.candidatesTokens).toBe(300);
 
-      // Text total: 3250 in ($0.0024375) + 900 out ($0.003375) = $0.0058125
-      expect(summary.textTotal.costUSD).toBeCloseTo(0.0058125, 6);
-      expect(summary.textTotal.costINR).toBeCloseTo(0.0058125 * 84.0, 4);
+      // Text total: 3250 in ($0.004875) + 900 out ($0.00675) = $0.011625
+      expect(summary.textTotal.costUSD).toBeCloseTo(0.011625, 6);
+      expect(summary.textTotal.costINR).toBeCloseTo(0.011625 * 84.0, 4);
       expect(summary.textTotal.thoughtsTokens).toBe(150);
       expect(summary.textTotal.candidatesTokens).toBe(750);
 
       // Verify no double counting: outputCost is exactly based on outputTokens (candidates + thoughts)
-      const expectedEvalOutputCost = (550 / 1_000_000) * 3.75;
-      const expectedEvalPromptCost = (1450 / 1_000_000) * 0.75;
+      const expectedEvalOutputCost = (550 / 1_000_000) * 7.50;
+      const expectedEvalPromptCost = (1450 / 1_000_000) * 1.50;
       expect(summary.evaluator.costUSD).toBeCloseTo(expectedEvalPromptCost + expectedEvalOutputCost, 6);
     });
   });
@@ -390,6 +396,13 @@ describe('Cost Script Calculation Functions (S-8 / NFR-16 / OI-2)', () => {
   });
 
   describe('resolvePricingConfig (S-8 review: model rate validation)', () => {
+    it('resolves gemini-3.8-flash pricing when selected via GEMINI_EVAL_MODEL', () => {
+      const config = resolvePricingConfig({ GEMINI_EVAL_MODEL: 'gemini-3.8-flash' });
+      expect(config.model).toBe('gemini-3.8-flash');
+      expect(config.inputCostPer1M).toBe(0.75);
+      expect(config.outputCostPer1M).toBe(3.75);
+    });
+
     it('uses defaults when environment variables are not set', () => {
       const config = resolvePricingConfig({});
       expect(config.model).toBe(DEFAULT_PRICING.model);
@@ -505,6 +518,225 @@ describe('Cost Script Calculation Functions (S-8 / NFR-16 / OI-2)', () => {
       expect(() => parseArgs(['--limit', '0'])).toThrow(/Invalid --limit value/);
       expect(() => parseArgs(['--limit', 'abc'])).toThrow(/Invalid --limit value/);
       expect(() => parseArgs(['--limit=-5'])).toThrow(/Invalid --limit value/);
+    });
+  });
+
+  describe('FX-20 Date-Aware Pricing & Actual Model Attribution', () => {
+    it('applies introductory Flash rates immediately before 2027-01-01 and standard rates on 2027-01-01', () => {
+      const before = resolvePricingConfig({ GEMINI_EVAL_MODEL: 'gemini-3.8-flash' }, '2026-12-31T23:59:59Z');
+      expect(before.inputCostPer1M).toBe(0.75);
+      expect(before.outputCostPer1M).toBe(3.75);
+      expect(before.pricingTier).toBe('introductory');
+      expect(before.effectiveDate).toBe('2026-12-31');
+
+      const onCutoff = resolvePricingConfig({ GEMINI_EVAL_MODEL: 'gemini-3.8-flash' }, '2027-01-01T00:00:00Z');
+      expect(onCutoff.inputCostPer1M).toBe(1.5);
+      expect(onCutoff.outputCostPer1M).toBe(7.5);
+      expect(onCutoff.pricingTier).toBe('standard');
+      expect(onCutoff.effectiveDate).toBe('2027-01-01');
+
+      const hydrogenBefore = resolvePricingConfig({ GEMINI_EVAL_MODEL: 'gemini-4-hydrogen' }, '2026-12-31T23:59:59Z');
+      const hydrogenAfter = resolvePricingConfig({ GEMINI_EVAL_MODEL: 'gemini-4-hydrogen' }, '2027-01-01T00:00:00Z');
+      expect(hydrogenBefore.inputCostPer1M).toBe(1.5);
+      expect(hydrogenBefore.outputCostPer1M).toBe(7.5);
+      expect(hydrogenAfter.inputCostPer1M).toBe(1.5);
+      expect(hydrogenAfter.outputCostPer1M).toBe(7.5);
+    });
+
+    it('prices evaluator and next-question tokens against their actual attributed models (including fallback)', () => {
+      const usageWithFallback: StoredFeedbackUsage = {
+        promptTokens: 3000,
+        outputTokens: 1000,
+        totalTokens: 4000,
+        evaluator: {
+          promptTokens: 1000,
+          outputTokens: 500,
+          totalTokens: 1500,
+          model: 'gemini-3.8-flash', // evaluator fell back to Flash
+        },
+        nextQuestion: {
+          promptTokens: 2000,
+          outputTokens: 500,
+          totalTokens: 2500,
+          callCount: 2,
+          model: 'gemini-3.8-flash',
+          modelBreakdown: {
+            'gemini-4-hydrogen': { promptTokens: 1000, outputTokens: 250, callCount: 1 },
+            'gemini-3.8-flash': { promptTokens: 1000, outputTokens: 250, callCount: 1 },
+          },
+        },
+      };
+
+      const summary = calculateInterviewCost(
+        usageWithFallback,
+        DEFAULT_PRICING,
+        DEFAULT_LIVE_AUDIO_CONFIG,
+        { effectiveDate: '2026-12-15T00:00:00Z' }
+      );
+
+      // Evaluator billed at Flash rate ($0.75 / $3.75): 1000*0.75/1M + 500*3.75/1M = 0.002625
+      expect(summary.evaluator.isEstimatedModel).toBe(false);
+      expect(summary.evaluator.model).toBe('gemini-3.8-flash');
+      expect(summary.evaluator.costUSD).toBeCloseTo(0.002625, 6);
+
+      // NextQuestion: 1000/250 on Hydrogen ($0.0015 + $0.001875 = $0.003375)
+      //             + 1000/250 on Flash    ($0.00075 + $0.0009375 = $0.0016875) = $0.0050625
+      expect(summary.nextQuestion.isEstimatedModel).toBe(false);
+      expect(summary.nextQuestion.costUSD).toBeCloseTo(0.0050625, 6);
+      expect(summary.textTotal.isEstimatedModel).toBe(false);
+      expect(summary.textTotal.costUSD).toBeCloseTo(0.0076875, 6);
+    });
+
+    it('marks legacy usage without model identifiers as estimated model attribution', () => {
+      const legacyUsage: StoredFeedbackUsage = {
+        promptTokens: 3250,
+        outputTokens: 820,
+        totalTokens: 4070,
+        evaluator: { promptTokens: 1450, outputTokens: 520, totalTokens: 1970 },
+        nextQuestion: { promptTokens: 1800, outputTokens: 300, totalTokens: 2100, callCount: 4 },
+      };
+
+      const summary = calculateInterviewCost(legacyUsage, DEFAULT_PRICING);
+      expect(summary.evaluator.isEstimatedModel).toBe(true);
+      expect(summary.nextQuestion.isEstimatedModel).toBe(true);
+      expect(summary.textTotal.isEstimatedModel).toBe(true);
+    });
+
+    it('mergeNextQuestionUsage and mergeEvaluatorUsage track per-model breakdown and preserve backward compatibility', () => {
+      let usage = mergeNextQuestionUsage(
+        undefined,
+        { promptTokenCount: 400, candidatesTokenCount: 100, totalTokenCount: 500 },
+        'gemini-4-hydrogen'
+      );
+      usage = mergeNextQuestionUsage(
+        usage,
+        { promptTokenCount: 500, candidatesTokenCount: 120, totalTokenCount: 620 },
+        'gemini-3.8-flash'
+      );
+      usage = mergeEvaluatorUsage(
+        usage,
+        { promptTokenCount: 1200, candidatesTokenCount: 400, totalTokenCount: 1600 },
+        'gemini-4-hydrogen'
+      );
+
+      expect(usage.evaluator?.model).toBe('gemini-4-hydrogen');
+      expect(usage.nextQuestion?.modelBreakdown).toEqual({
+        'gemini-4-hydrogen': { promptTokens: 400, outputTokens: 100, callCount: 1 },
+        'gemini-3.8-flash': { promptTokens: 500, outputTokens: 120, callCount: 1 },
+      });
+
+      const legacyMerged = mergeEvaluatorUsage(undefined, {
+        promptTokenCount: 100,
+        candidatesTokenCount: 50,
+        totalTokenCount: 150,
+      });
+      expect(legacyMerged.evaluator?.model).toBeUndefined();
+    });
+
+    it('aggregates mixed Hydrogen and Flash evaluator and next-question usage across all valid records and computes exact average cost', () => {
+      // Record 1: Hydrogen evaluator + Hydrogen next-question
+      const rec1 = {
+        usage: {
+          promptTokens: 2000,
+          outputTokens: 1000,
+          totalTokens: 3000,
+          evaluator: {
+            promptTokens: 1000,
+            outputTokens: 600,
+            totalTokens: 1600,
+            model: 'gemini-4-hydrogen',
+          },
+          nextQuestion: {
+            promptTokens: 1000,
+            outputTokens: 400,
+            totalTokens: 1400,
+            callCount: 2,
+            model: 'gemini-4-hydrogen',
+            modelBreakdown: {
+              'gemini-4-hydrogen': { promptTokens: 1000, outputTokens: 400, callCount: 2 },
+            },
+          },
+        },
+      };
+      // Record 2: Flash fallback evaluator + mixed Hydrogen/Flash next-question
+      const rec2 = {
+        usage: {
+          promptTokens: 2000,
+          outputTokens: 1000,
+          totalTokens: 3000,
+          evaluator: {
+            promptTokens: 1000,
+            outputTokens: 600,
+            totalTokens: 1600,
+            model: 'gemini-3.8-flash',
+          },
+          nextQuestion: {
+            promptTokens: 1000,
+            outputTokens: 400,
+            totalTokens: 1400,
+            callCount: 2,
+            model: 'gemini-3.8-flash',
+            modelBreakdown: {
+              'gemini-4-hydrogen': { promptTokens: 400, outputTokens: 200, callCount: 1 },
+              'gemini-3.8-flash': { promptTokens: 600, outputTokens: 200, callCount: 1 },
+            },
+          },
+        },
+      };
+
+      const { count, averageUsage } = aggregateFeedbackUsage([rec1, rec2]);
+      expect(count).toBe(2);
+
+      // Each model's total divided by N=2 records:
+      expect(averageUsage.evaluator?.modelBreakdown).toEqual({
+        'gemini-4-hydrogen': { promptTokens: 500, outputTokens: 300, callCount: 0.5 },
+        'gemini-3.8-flash': { promptTokens: 500, outputTokens: 300, callCount: 0.5 },
+      });
+      expect(averageUsage.nextQuestion?.modelBreakdown).toEqual({
+        'gemini-4-hydrogen': { promptTokens: 700, outputTokens: 300, callCount: 1.5 },
+        'gemini-3.8-flash': { promptTokens: 300, outputTokens: 100, callCount: 0.5 },
+      });
+
+      const summary = calculateInterviewCost(
+        averageUsage,
+        DEFAULT_PRICING,
+        DEFAULT_LIVE_AUDIO_CONFIG,
+        { effectiveDate: '2026-12-15T00:00:00Z' }
+      );
+      // Eval: H(500*1.5 + 300*7.5)/1M + F(500*0.75 + 300*3.75)/1M = 0.003 + 0.0015 = 0.0045
+      expect(summary.evaluator.costUSD).toBeCloseTo(0.0045, 6);
+      // NQ: H(700*1.5 + 300*7.5)/1M + F(300*0.75 + 100*3.75)/1M = 0.0033 + 0.0006 = 0.0039
+      expect(summary.nextQuestion.costUSD).toBeCloseTo(0.0039, 6);
+      expect(summary.textTotal.costUSD).toBeCloseTo(0.0084, 6);
+      expect(summary.textTotal.isEstimatedModel).toBe(false);
+    });
+
+    it('rejects malformed model names, invalid modelBreakdown objects/arrays, invalid tokens, and invalid callCounts in isValidStoredUsage', () => {
+      const base = {
+        promptTokens: 1000,
+        outputTokens: 500,
+        totalTokens: 1500,
+        evaluator: { promptTokens: 500, outputTokens: 300, totalTokens: 800 },
+        nextQuestion: { promptTokens: 500, outputTokens: 200, totalTokens: 700, callCount: 2 },
+      };
+
+      // Valid legacy without model attribution
+      expect(isValidStoredUsage(base)).toBe(true);
+
+      // Invalid model names
+      expect(isValidStoredUsage({ ...base, evaluator: { ...base.evaluator, model: '' } })).toBe(false);
+      expect(isValidStoredUsage({ ...base, nextQuestion: { ...base.nextQuestion, model: '   ' } })).toBe(false);
+      expect(isValidStoredUsage({ ...base, evaluator: { ...base.evaluator, model: 123 } })).toBe(false);
+
+      // Malformed modelBreakdown containers
+      expect(isValidStoredUsage({ ...base, evaluator: { ...base.evaluator, modelBreakdown: [] } })).toBe(false);
+      expect(isValidStoredUsage({ ...base, nextQuestion: { ...base.nextQuestion, modelBreakdown: null } })).toBe(false);
+      expect(isValidStoredUsage({ ...base, nextQuestion: { ...base.nextQuestion, modelBreakdown: { '': { promptTokens: 10, outputTokens: 5 } } } })).toBe(false);
+
+      // Invalid token counts or callCount in modelBreakdown
+      expect(isValidStoredUsage({ ...base, nextQuestion: { ...base.nextQuestion, modelBreakdown: { 'gemini-4-hydrogen': { promptTokens: -1, outputTokens: 5 } } } })).toBe(false);
+      expect(isValidStoredUsage({ ...base, nextQuestion: { ...base.nextQuestion, modelBreakdown: { 'gemini-4-hydrogen': { promptTokens: 10, outputTokens: NaN } } } })).toBe(false);
+      expect(isValidStoredUsage({ ...base, nextQuestion: { ...base.nextQuestion, modelBreakdown: { 'gemini-4-hydrogen': { promptTokens: 10, outputTokens: 5, callCount: -1 } } } })).toBe(false);
     });
   });
 });

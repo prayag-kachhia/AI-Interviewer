@@ -76,7 +76,9 @@ bun run --filter @interview/web e2e --project=chromium   # end-to-end tests, Chr
 - Never commit `.env` files, `dist/`, `node_modules/` or database files.
 - Gemini models: feedback, resume, insights and the next-question endpoint use `gemini-3.8-flash`;
   Gemini Live must use `gemini-3.8-live`. Production pins them in `.github/workflows/deploy.yml`,
-  whose `--set-env-vars` replaces every variable on each deploy.
+  whose `--set-env-vars` replaces every variable on each deploy. Text features can run on Gemini 4
+  Hydrogen with a Gemini 3.8 Flash fallback (FX-20, #400), but production pins `gemini-3.8-flash`
+  until the five-run consistency check passes.
 - Add or update tests for what you change. Run `bun run typecheck` and `bun run test` before finishing.
 - Match the surrounding code's style. Keep changes small: a PR should stay under about 300 lines.
 - Commit messages use Conventional Commits, e.g. `feat(feedback): add per-role rubrics`.

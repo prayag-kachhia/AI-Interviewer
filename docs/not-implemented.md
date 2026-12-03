@@ -93,12 +93,12 @@
 ### Still open
 - **`FX-16` (`#344`, stretch):** Manage uploaded resumes (list and delete).
 - **`FX-18` (`#346`, stretch):** Compare current interview scores with the previous attempt on Results. PR `#373` was not merged; it conflicts with the Results screen changes merged since.
-- **`FX-20` (`#398`):** Move the text features to Gemini 4 Hydrogen. PR `#400` is built, approved and green, but held back from the release: its five-run consistency check is still outstanding, Hydrogen passed 21 of 22 expected-score checks against Flash's 22 of 22, and it costs about 2.4 times as much per evaluation. Production stays on `gemini-3.8-flash`.
+- **`FX-20` (`#398`):** Move the text features to Gemini 4 Hydrogen. Merged as code in PR `#400`, with Hydrogen support and a Gemini 3.8 Flash fallback, but production pins `gemini-3.8-flash` until the five-run consistency check passes: Hydrogen passed 21 of 22 expected-score checks against Flash's 22 of 22, and it costs about 2.4 times as much per evaluation.
 
 *(Closed on 3 Dec: testing `TS-2` `#384`, `TS-3` `#410`, `TS-4` `#385`, `TS-5` `#412`, `TS-6` `#387`; `D-4` `#325`; `DC-7` demo video, https://youtu.be/Ei8NnLFEOzg; and earlier `V-9` `#383`, `D-3` `#409`, `FX-1`–`FX-15`, `FX-17`, `FX-19`, `TS-1`, `TS-7`–`TS-10`, `DC-1`–`DC-6`, `DC-8`, `DC-9`.)*
 
 ### Code coverage (the course asks for 100%)
-- **API (`@interview/api`):** 100% of statements, functions and lines, and 99.66% of branches. Three statements that can never run are excluded with commented `v8 ignore` hints (listed in [`docs/testing/coverage.md`](testing/coverage.md)); the 7 branch arms still open are all unreachable, and the same file explains each one.
+- **API (`@interview/api`):** 100% of statements, functions and lines, and 99.43% of branches (measured after FX-20, #400, merged). Three statements that can never run are excluded with commented `v8 ignore` hints (listed in [`docs/testing/coverage.md`](testing/coverage.md)); the 7 branch arms still open are all unreachable, and the same file explains each one.
 - **Web (`@interview/web`):** 98.19% of statements, 99.74% of functions, 99.65% of lines and 89.99% of branches, so 100% was not reached for the web app. The remaining lines are timing-race guards, a few unreachable arms and two lines blocked by the defects below; [`docs/testing/coverage.md`](testing/coverage.md) lists each one.
 - **White-box units:** every function analysed in [`docs/testing/white-box.md`](testing/white-box.md) is at 100% of statements and branches.
 
