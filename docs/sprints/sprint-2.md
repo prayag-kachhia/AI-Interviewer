@@ -83,24 +83,27 @@ sequenceDiagram
 ```mermaid
 classDiagram
     class DeployWorkflow {
-        +authenticateWIF()
-        +runPrismaMigrateDeploy()
-        +deployCloudRunService()
-        +verifyHealthEndpoint()
-        +deployFirebaseHosting()
+        <<workflow deploy.yml>>
+        +Install
+        +Apply database migrations
+        +Deploy the API to Cloud Run
+        +Check the API is up
+        +Build the web app
+        +Publish the web app to Firebase Hosting
     }
 
     class ApiServer {
-        +corsMiddleware(WEB_ORIGIN)
-        +mountRoutes()
-        +json404Handler()
-        +globalErrorHandler()
-        +startWorkerLoop()
+        <<module server.ts>>
+        +cors(origin)
+        +app.use('/api/*', routers)
+        +404 handler
+        +errorHandler(err, req, res, next)
+        +runWorker(workerId)
     }
 
-    class GoogleGenAIClient {
-        +String model
-        +generateContent(prompt)
+    class GoogleGenAI {
+        <<SDK @google/genai>>
+        +models.generateContent(params)
     }
 
     class VoiceAdapterCallbacks {
@@ -110,13 +113,13 @@ classDiagram
         +onError(message)
     }
 
-    class InterviewRoomFallback {
-        -Boolean showTypedFallback
-        +handleVoiceError(message) void
-        +submitTypedAnswer(text) Promise~void~
+    class InterviewRoom {
+        <<hook useInterview>>
+        -Boolean showAccessibilityFallback
+        +handleFallbackSpokenSubmit(e) Promise~void~
     }
 
     DeployWorkflow ..> ApiServer : builds Dockerfile & deploys
-    ApiServer --> GoogleGenAIClient : migrated from legacy SDK
-    InterviewRoomFallback ..> VoiceAdapterCallbacks : opens typed input on onError
+    ApiServer --> GoogleGenAI : migrated from legacy SDK
+    InterviewRoom ..> VoiceAdapterCallbacks : opens fallback on onError
 ```

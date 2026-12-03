@@ -94,7 +94,7 @@ sequenceDiagram
 
     Candidate->>Web: End interview
     Web->>API: POST /api/sessions/:id/end
-    API->>DB: $transaction: UPDATE session ENDED + INSERT job(session.ended) + INSERT feedback(pending)
+    API->>DB: $transaction: UPDATE session ENDED + INSERT job(session.ended)
     DB-->>API: Committed
     API-->>Web: 200 OK
 
@@ -189,7 +189,7 @@ classDiagram
     }
 
     class EvaluatorService {
-        +evaluateTranscript(roleId, turns) Promise~Evaluation~
+        +evaluateTranscript(input: EvaluationInput, options) Promise~Evaluation~
     }
 
     User "1" --> "*" Session : owns
