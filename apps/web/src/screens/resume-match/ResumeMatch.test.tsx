@@ -140,7 +140,7 @@ describe('ResumeMatchScreen (RJ-16, FR-34, Issue #294)', () => {
     expect(await screen.findByText('Jane_Doe_Resume.pdf')).toBeInTheDocument();
 
     // Verify empty history indicator initially
-    expect(screen.getByTestId('empty-history')).toBeInTheDocument();
+    expect(await screen.findByTestId('empty-history')).toBeInTheDocument();
 
     // Fill job description
     const textarea = screen.getByRole('textbox', { name: /Job description/i });
