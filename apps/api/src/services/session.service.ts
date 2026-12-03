@@ -35,6 +35,12 @@ export class SessionEndedError extends AppError {
   }
 }
 
+export class TypedAiTurnError extends AppError {
+  constructor(message: string = 'AI turns cannot be submitted directly in typed mode') {
+    super(400, message);
+  }
+}
+
 export class InvalidEndReasonError extends AppError {
   constructor(message: string = 'Invalid end reason') {
     super(400, message);
@@ -230,6 +236,7 @@ export async function listTurns(sessionId: string, userId: string) {
 /**
  * Store one transcript turn, computing timestampSec on the server and enforcing integrity rules (PK-6, NFR-10):
  * - Rejects turns on non-LIVE or ended sessions (SessionEndedError -> 409).
+ * - Rejects client-submitted AI turns when the session is in typed mode (TypedAiTurnError -> 400).
  * - Rejects text exceeding 4,000 characters (TurnTextTooLongError -> 400).
  * - Logs warnings (without rejecting) on alternating speaker anomalies or non-monotonic timestamps.
  * - Automatically retries on unique-index conflicts for (sessionId, turnIndex) under concurrent submissions.
@@ -239,7 +246,8 @@ export async function addTurn(
   userId: string,
   speaker: 'AI' | 'CANDIDATE',
   text: string,
-  latencyMs?: number | null
+  latencyMs?: number | null,
+  options: { fromClient?: boolean } = {}
 ) {
   if (text.length > MAX_TURN_TEXT_LENGTH) {
     throw new TurnTextTooLongError();
@@ -249,6 +257,10 @@ export async function addTurn(
 
   if (session.status !== 'LIVE') {
     throw new SessionEndedError();
+  }
+
+  if (options.fromClient && session.mode === 'typed' && speaker === 'AI') {
+    throw new TypedAiTurnError();
   }
 
   const elapsedSec = Math.max(0, (Date.now() - session.startedAt.getTime()) / 1000);

@@ -299,6 +299,18 @@ export const Dashboard: React.FC = () => {
         </CardFooter>
       </Card>
 
+      <Card className="mx-auto mt-8 max-w-[750px]">
+        <CardHeader>
+          <CardTitle>Resume match</CardTitle>
+          <CardDescription>Check how your resume fits a job</CardDescription>
+        </CardHeader>
+        <CardFooter className="justify-end">
+          <Button onClick={() => navigate('/resume-match')}>
+            Check how your resume fits a job <ArrowRight />
+          </Button>
+        </CardFooter>
+      </Card>
+
       <Card className="mx-auto mt-8 max-w-[750px]" data-testid="achievements-section">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">

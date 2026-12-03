@@ -91,6 +91,8 @@ function makeMockSpeechSynthesis(voices: Array<{ name: string }> = [{ name: 'Eng
 
   return {
     cancel: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
     speak: vi.fn((utterance: MockUtterance) => {
       utterance.onend?.();
     }),
@@ -349,5 +351,128 @@ describe('BrowserWebSpeechVoiceAdapter', () => {
     expect(getUserMedia).toHaveBeenNthCalledWith(2, {
       audio: true,
     });
+  });
+
+  it('pauses mic track and recognition when paused and restores on resume unless muted (FX-2, #330)', async () => {
+    const adapter = new BrowserWebSpeechVoiceAdapter();
+    const callbacks = makeCallbacks();
+    await adapter.connect('s-pause', callbacks);
+    await adapter.speakAiQuestion('Tell me about yourself.');
+
+    const recognition = MockSpeechRecognition.instances[0];
+    expect(micTrack.enabled).toBe(true);
+
+    adapter.setPaused(true);
+    expect(micTrack.enabled).toBe(false);
+    expect(recognition.stop).toHaveBeenCalled();
+
+    adapter.setPaused(false);
+    expect(micTrack.enabled).toBe(true);
+    expect(recognition.start).toHaveBeenCalledTimes(2);
+
+    adapter.setMuted(true);
+    adapter.setPaused(true);
+    adapter.setPaused(false);
+    expect(micTrack.enabled).toBe(false);
+  });
+
+  it('preserves partial candidate transcript across pause and auto-submits after silence on resume (FX-2, #330)', async () => {
+    vi.useFakeTimers();
+    try {
+      const adapter = new BrowserWebSpeechVoiceAdapter();
+      const callbacks = makeCallbacks();
+      await adapter.connect('s-partial', callbacks);
+      await adapter.speakAiQuestion('Walk me through your project.');
+
+      const recognition = MockSpeechRecognition.instances[0];
+      recognition.simulateResult('I built an API', false);
+      vi.mocked(callbacks.onTranscript).mockClear();
+
+      // Pause while candidate is mid-answer: silence timer should stop, partial text preserved.
+      adapter.setPaused(true);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(callbacks.onTranscript).not.toHaveBeenCalled();
+
+      // Resume: recognition restarts with CANDIDATE_SPEAKING and silence timer finishes submitting.
+      adapter.setPaused(false);
+      expect(callbacks.onStateChange).toHaveBeenLastCalledWith('CANDIDATE_SPEAKING');
+
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(callbacks.onTranscript).toHaveBeenLastCalledWith({
+        speaker: 'CANDIDATE',
+        text: 'I built an API',
+        isFinal: true,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('defers speechSynthesis.speak if paused while waiting for voices until resumed (FX-2, #330)', async () => {
+    vi.useFakeTimers();
+    try {
+      const synth = window.speechSynthesis as unknown as ReturnType<typeof makeMockSpeechSynthesis>;
+      synth.setVoices([]);
+
+      const adapter = new BrowserWebSpeechVoiceAdapter();
+      const callbacks = makeCallbacks();
+      await adapter.connect('s-wait-voices', callbacks);
+
+      const speakPromise = adapter.speakAiQuestion('Tell me about a challenge.');
+      adapter.setPaused(true);
+
+      synth.setVoices([{ name: 'English Voice' }]);
+      synth.emitVoicesChanged();
+      await Promise.resolve();
+
+      // Should not start speaking while tab is paused.
+      expect(synth.speak).not.toHaveBeenCalled();
+
+      adapter.setPaused(false);
+      await speakPromise;
+      expect(synth.speak).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses speakAiQuestion fallback timeout while hidden and resumes TTS instead of timing out (FX-2, #330)', async () => {
+    vi.useFakeTimers();
+    try {
+      const synth = window.speechSynthesis as unknown as ReturnType<typeof makeMockSpeechSynthesis>;
+      synth.speak.mockImplementation(() => {});
+
+      const adapter = new BrowserWebSpeechVoiceAdapter();
+      const callbacks = makeCallbacks();
+      await adapter.connect('s-tts-fallback', callbacks);
+
+      let settled = false;
+      const speakPromise = adapter.speakAiQuestion('Short question.').then(() => {
+        settled = true;
+      });
+      await Promise.resolve();
+      expect(synth.speak).toHaveBeenCalledTimes(1);
+      synth.cancel.mockClear();
+
+      // Hide tab right after TTS starts, then stay hidden longer than the fallback timeout (12s max).
+      adapter.setPaused(true);
+      expect(synth.pause).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(settled).toBe(false);
+      expect(synth.cancel).not.toHaveBeenCalled();
+
+      // Resume tab: TTS resumes and completes normally via onend.
+      adapter.setPaused(false);
+      expect(synth.resume).toHaveBeenCalledTimes(1);
+      expect(settled).toBe(false);
+
+      const spokenUtterance = synth.speak.mock.calls[0]?.[0] as MockUtterance | undefined;
+      spokenUtterance?.onend?.();
+      await speakPromise;
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
