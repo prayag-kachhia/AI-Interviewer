@@ -213,6 +213,7 @@ export const Feedback = z.object({
   summary: z.string().optional(),
   scores: z.array(FeedbackScore).optional(),
   perAnswer: z.array(PerAnswerFeedback).optional(),
+  error: z.string().optional(),
 });
 export type Feedback = z.infer<typeof Feedback>;
 
@@ -508,4 +509,57 @@ export function calculateResumeMatchOverallScore(
   const rounded = Math.round(weightedSum);
   return Math.min(100, Math.max(0, rounded));
 }
+
+// ---------------------------------------------------------------------------
+// GitHub Contributions (FR-10, VM-12 / VM-13)
+// ---------------------------------------------------------------------------
+
+export const GitHubContribution = z.object({
+  repoName: z.string(),
+  repoUrl: z.string(),
+  repoStars: z.number().int().min(0),
+  title: z.string(),
+  prNumber: z.number().int(),
+  prUrl: z.string(),
+  merged: z.boolean(),
+  additions: z.number().int().min(0),
+  deletions: z.number().int().min(0),
+  filesChanged: z.number().int().min(0),
+  changedFileNames: z.array(z.string()).optional(),
+  repoArchived: z.boolean().optional(),
+  repoDisabled: z.boolean().optional(),
+  repoPushedAt: z.string().nullable().optional(),
+  formattingOnly: z.boolean().optional(),
+  isMeaningful: z.boolean().optional(),
+  summary: z.string().optional(),
+});
+export type GitHubContribution = z.infer<typeof GitHubContribution>;
+
+export const GitHubContributionSummaryItem = z.object({
+  repoName: z.string(),
+  repoUrl: z.string(),
+  repoStars: z.number().int().min(0),
+  title: z.string(),
+  prNumber: z.number().int(),
+  prUrl: z.string(),
+  merged: z.boolean(),
+  additions: z.number().int().min(0),
+  deletions: z.number().int().min(0),
+  filesChanged: z.number().int().min(0),
+  changedFileNames: z.array(z.string()).optional(),
+  summary: z.string(),
+});
+export type GitHubContributionSummaryItem = z.infer<typeof GitHubContributionSummaryItem>;
+
+export const GitHubContributionsSummary = z.object({
+  linked: z.boolean(),
+  login: z.string().nullable(),
+  pending: z.boolean(),
+  fetchedAt: z.string().nullable(),
+  meaningfulCount: z.number().int().min(0),
+  repoCount: z.number().int().min(0),
+  repositories: z.array(z.string()),
+  contributions: z.array(GitHubContributionSummaryItem),
+});
+export type GitHubContributionsSummary = z.infer<typeof GitHubContributionsSummary>;
 

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth';
+import { feedbackRetryLimiter } from '../middleware/rate-limit';
 import { getFeedbackForSession, retryFeedbackEvaluation } from '../services/feedback.service';
 
 const router = Router();
@@ -12,7 +13,7 @@ router.get('/:id/feedback', authenticate, async (req, res) => {
 });
 
 // POST /api/sessions/:id/feedback/retry
-router.post('/:id/feedback/retry', authenticate, async (req, res) => {
+router.post('/:id/feedback/retry', authenticate, feedbackRetryLimiter, async (req, res) => {
   const feedback = await retryFeedbackEvaluation(req.params.id as string, req.user!.id);
   res.status(200).json({ success: true, data: feedback });
 });

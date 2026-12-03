@@ -1,5 +1,6 @@
 import express, { Express, NextFunction, Request, Response } from 'express';
 import cors from 'cors';
+import multer from 'multer';
 import authRoutes from './routes/auth';
 import resumeRoutes from './routes/resume';
 import resumeMatchRoutes from './routes/resume-match';
@@ -10,12 +11,16 @@ import meRoutes from './routes/me';
 import adminRoutes from './routes/admin';
 import { runWorker } from './worker';
 import { AppError } from './errors';
+import { securityHeaders } from './middleware/security-headers';
 
 // No dotenv here: Bun loads apps/api/.env itself (ADR-0009).
 const app: Express = express();
 const PORT = process.env.PORT || 3000;
 
+app.disable('x-powered-by');
+
 // Middleware
+app.use(securityHeaders);
 // Only the web app may call the API from a browser.
 app.use(cors({ origin: process.env.WEB_ORIGIN || 'http://localhost:5173' }));
 app.use(express.json());
@@ -51,6 +56,17 @@ export function errorHandler(
 ): void {
   if (err instanceof AppError) {
     res.status(err.status).json({ success: false, message: err.message });
+    return;
+  }
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({
+        success: false,
+        message: 'File too large. Maximum allowed size is 5 MB.',
+      });
+      return;
+    }
+    res.status(400).json({ success: false, message: err.message });
     return;
   }
   const status =

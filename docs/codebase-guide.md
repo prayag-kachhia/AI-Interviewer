@@ -31,7 +31,8 @@ apps/
     src/server.ts           mounts the routers, CORS, the error handler, starts the worker
     src/routes/             one file per resource: URLs, input checks, HTTP status codes
     src/services/           the logic and the database calls
-    src/middleware/         auth.ts (sign-in check), adminAuth.ts (owner dashboard gate)
+    src/middleware/         auth.ts (sign-in check), adminAuth.ts (owner dashboard gate),
+                            rate-limit.ts (per-user limits), security-headers.ts (API headers)
     src/worker.ts           the job worker (runs inside the API process)
     src/prompts/            the resume-parsing prompt
     src/data/resources.ts   curated learning resources for the improvement guide
@@ -97,7 +98,7 @@ screen or hook ─▶ lib/api.ts ─▶ routes/<resource>.ts ─▶ services/<x>
 | `/api/sessions` | `routes/sessions.ts` | `GET /roles`, `POST /`, `GET /`, `GET /:id`, `GET /:id/turns`, `POST /:id/turns`, `POST /:id/end`, `PATCH /:id/keep`, `POST /:id/voice-token`, `POST /:id/next-question`, `DELETE /:id` |
 | `/api/sessions` | `routes/feedback.ts` | `GET /:id/feedback`, `POST /:id/feedback/retry` |
 | `/api/insights` | `routes/insights.ts` | `GET /`, `PATCH /progress` (and `GET /:userId`, which only ever answers for yourself) |
-| `/api/me` | `routes/me.ts` | `GET /export` (all your data as JSON) |
+| `/api/me` | `routes/me.ts` | `GET /export` (all your data as JSON), `GET /github` (verified meaningful GitHub contributions summary) |
 | `/api/admin` | `routes/admin.ts` | `GET /stats` (owner dashboard) |
 | | `server.ts` | `GET /health` |
 
@@ -112,6 +113,7 @@ screen or hook ─▶ lib/api.ts ─▶ routes/<resource>.ts ─▶ services/<x>
 | `Job` (`jobs`) | type, status, attempts, lock, last error | optional session; the daily purge job has none |
 | `Feedback` (`feedback`) | status (`pending`/`ready`/`failed`), summary, scores and per-answer feedback (JSON), error | one per session |
 | `ImprovementPlan` (`improvement_plans`) | topic scores and the action plan (JSON) | one per user |
+| `GithubProfile` (`github_profiles`) | verified GitHub `login`, `fetchedAt`, analyzed meaningful `contributions` (JSON) | one per user |
 
 Schema changes are new migrations created against a local Postgres; see
 [guides/local-setup.md](guides/local-setup.md#changing-the-database). The deploy applies them to
@@ -140,9 +142,10 @@ production automatically.
    and links the newest resume.
 2. **The briefing** (`briefing.service.ts briefingFor`). One function writes the interviewer's
    instructions: the role persona, the setup choices, a resume summary, the job description
-   (marked as data, not instructions), three timed phases, guardrails, and the questions from
-   the candidate's last 3 sessions so they aren't repeated. Every mode uses it, so the
-   interviewer behaves the same everywhere.
+   (marked as data, not instructions), up to 3 verified meaningful GitHub contribution highlights
+   (marked as data, not instructions), three timed phases, guardrails, and the questions from the
+   candidate's last 3 sessions so they aren't repeated. Every mode uses it, so the interviewer
+   behaves the same everywhere.
 3. **Voice** (`screens/interview-room/useInterview.ts`, `lib/geminiLiveAdapter.ts`). The room
    asks the API for a single-use Gemini Live token (`POST /:id/voice-token`). The token locks the
    model, voice and briefing, and the API key never leaves the server. The browser then talks to
@@ -168,12 +171,14 @@ production automatically.
 
 - **Jobs live in the `jobs` table**, not in memory, so nothing is lost when the server restarts
   or Cloud Run stops the instance ([ADR-0013](adr/0013-job-queue.md)).
-- **Three job types:** `session.ended` (grade an interview), `insights.refresh` (update the
-  improvement guide after each graded interview) and `retention.purge` (once a day: delete ended,
-  un-kept sessions older than 30 days).
+- **Four job types:** `session.ended` (grade an interview), `insights.refresh` (update the
+  improvement guide after each graded interview), `retention.purge` (once a day: delete ended,
+  un-kept sessions older than 30 days) and `github.analyze` (verify linked GitHub OAuth identity,
+  fetch/filter meaningful merged public PRs, and summarize them into `GithubProfile`).
 - **Claiming** uses `FOR UPDATE SKIP LOCKED`, so several workers never take the same job. A job
   locked for more than 5 minutes is taken over.
-- **Retries:** a temporary error (rate limit, 5xx, timeout) is retried, up to 3 attempts in all.
+- **Retries:** a temporary error (rate limit, 5xx, timeout) is retried, up to 3 attempts in all,
+  waiting 30 s and then 60 s between them (#402). A Gemini spending-cap error fails at once.
   Then the job is marked failed; a failed `session.ended` job writes failed feedback, so the
   candidate sees Try again instead of waiting forever.
 - **Where it runs:** inside the API process (`server.ts`), unless `WORKER=off`. `bun run worker`
@@ -244,15 +249,13 @@ end-to-end test points the Gemini SDK at a fake server (`apps/web/e2e/fake-gemin
 
 ## 14. Known gaps (be honest about these)
 
-From the 19 Nov review, re-checked on 2 Dec. Each open gap is a Sprint 6 issue:
+From the 19 Nov review, re-checked on 3 Dec. Each gap names its issue or pull request:
 - **Abandoned interviews stay LIVE.** Nothing on the server ends a session the candidate walked
   away from, so it is never graded and never purged (FX-1, #329).
 - **A hidden tab keeps streaming** the microphone to Gemini Live (FX-2, #330).
-- **No rate limits** on the endpoints that call Gemini (S-9, #167).
-- **Grading ignores the chosen level** (entry, mid, senior) (FX-4, #332), and typed mode never
-  gets the 2-minute wrap-up cue (FX-5, #333).
-- **A Gemini timeout or server error is retried straight away.** Rate-limit errors have waited
-  before retrying since #324; the other transient errors don't yet (FX-7, #335).
+- **Rate limits are per API instance.** The per-user limits on the Gemini-backed routes (#390) live
+  in memory, so with two Cloud Run instances a user can reach up to twice the limit, and a deploy
+  resets them.
 - **Long interviews take more than 15 seconds to grade** (NFR-03 is Partial); quality was put
   first.
 

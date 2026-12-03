@@ -26,9 +26,26 @@ function getErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function isNotFoundError(err: unknown): boolean {
+  if (err && typeof err === 'object' && 'response' in err) {
+    const status = (err as { response?: { status?: unknown } }).response?.status;
+    if (status === 404) return true;
+  }
+  if (axios.isAxiosError(err) && err.response?.status === 404) {
+    return true;
+  }
+  return false;
+}
+
+export const AUTO_END_RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
+
 function computeElapsedSeconds(startedAtIso: string): number {
   const raw = (Date.now() - new Date(startedAtIso).getTime()) / 1000;
   return Math.max(0, Math.floor(raw * 10) / 10);
+}
+
+function computeRemainingFromElapsed(elapsedSec: number, timeLimitMin: number): number {
+  return Math.max(0, timeLimitMin * 60 - elapsedSec);
 }
 
 export function formatClock(totalSeconds: number): string {
@@ -54,6 +71,8 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
 
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [startedAt, setStartedAt] = useState<string | null>(null);
   const [endedAt, setEndedAt] = useState<string | null>(null);
   const [role, setRole] = useState<string>('software-engineer');
@@ -70,6 +89,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
   const interviewComplete = status === 'ENDED';
   const [savingTurn, setSavingTurn] = useState(false);
   const [ending, setEnding] = useState(false);
+  const [endFailed, setEndFailed] = useState(false);
   const [error, setError] = useState('');
   const [voiceWarning, setVoiceWarning] = useState('');
   const [elapsed, setElapsed] = useState(0);
@@ -78,12 +98,14 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
   const [connectionFailed, setConnectionFailed] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const [retryAttempt, setRetryAttempt] = useState(0);
+  const [isTabPaused, setIsTabPaused] = useState(false);
 
   const adapterRef = useRef<VoiceSessionAdapter | null>(null);
   const turnsRef = useRef<TurnData[]>([]);
   const startedAtRef = useRef<string | null>(null);
   const statusRef = useRef<SessionStatus>('LIVE');
   const isMutedRef = useRef(false);
+  const isTabPausedRef = useRef(false);
   const voiceStateRef = useRef<InterviewVoiceState>('IDLE');
   const hasAiSpokenRef = useRef(false);
   const hasPromptedThinkingRef = useRef(false);
@@ -92,9 +114,23 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
   const saveQueueRef = useRef<Promise<TurnData | null>>(Promise.resolve(null));
   const pendingSavesRef = useRef(0);
   const endingRef = useRef(false);
+  const pendingEndReasonRef = useRef<EndReason | undefined>(undefined);
+  const autoEndRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
   const initialQuestionTriggeredRef = useRef(false);
   const hasAutoEndedRef = useRef(false);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (autoEndRetryTimerRef.current !== null) {
+        clearTimeout(autoEndRetryTimerRef.current);
+        autoEndRetryTimerRef.current = null;
+      }
+    };
+  }, []);
 
   turnsRef.current = turns;
   startedAtRef.current = startedAt;
@@ -115,6 +151,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
       !endingRef.current &&
       Boolean(adapter?.isExternalProvider) &&
       !isMutedRef.current &&
+      !isTabPausedRef.current &&
       voiceStateRef.current === 'LISTENING' &&
       hasAiSpokenRef.current &&
       !hasPromptedThinkingRef.current
@@ -213,6 +250,14 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     [sessionId]
   );
 
+  const getRemainingSeconds = useCallback(
+    () =>
+      startedAtRef.current
+        ? computeRemainingFromElapsed(computeElapsedSeconds(startedAtRef.current), timeLimitMin)
+        : undefined,
+    [timeLimitMin]
+  );
+
   // Ask PK-3 for the next AI question (server saves the AI turn before returning it).
   const requestNextQuestion = useCallback(
     async (remainingSec?: number) => {
@@ -288,22 +333,23 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
 
         // Gemini Live asks follow-ups directly over WebSocket; only fallback mode needs /next-question.
         if (!adapterRef.current?.isExternalProvider) {
-          const rem = startedAtRef.current
-            ? Math.max(0, timeLimitMin * 60 - computeElapsedSeconds(startedAtRef.current))
-            : undefined;
-          await requestNextQuestion(rem);
+          await requestNextQuestion(getRemainingSeconds());
         }
       }
     },
-    [markAiQuestionActive, markCandidateSpoke, persistTurnToServer, requestNextQuestion]
+    [getRemainingSeconds, markAiQuestionActive, markCandidateSpoke, persistTurnToServer, requestNextQuestion]
   );
 
   // Load session & verify ownership
   useEffect(() => {
     if (!sessionId) return;
+    let cancelled = false;
     setLoading(true);
+    setNotFound(false);
+    setLoadError('');
     getSession(sessionId)
       .then((res) => {
+        if (cancelled) return;
         if (res.success && res.data) {
           setStartedAt(res.data.startedAt);
           setEndedAt(res.data.endedAt ?? null);
@@ -325,16 +371,33 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
           }
           setElapsed(computeElapsedSeconds(res.data.startedAt));
         } else {
-          setNotFound(true);
+          setLoadError(res.message || 'Could not load your interview session. Please try again.');
         }
       })
-      .catch(() => {
-        setNotFound(true);
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (isNotFoundError(err)) {
+          setNotFound(true);
+        } else {
+          setLoadError(getErrorMessage(err, 'Could not load your interview session. Please try again.'));
+        }
       })
       .finally(() => {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       });
-  }, [sessionId]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, loadAttempt]);
+
+  const retryLoadSession = useCallback(() => {
+    setLoadError('');
+    setNotFound(false);
+    setLoadAttempt((prev) => prev + 1);
+  }, []);
 
   // Connect Gemini Live first, automatically falling back to Browser Web Speech + /next-question.
   // In typed mode, skip audio setup completely (PK-4, #156).
@@ -397,6 +460,9 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
         if (isMutedRef.current) {
           fallbackAdapter.setMuted(true);
         }
+        if (isTabPausedRef.current) {
+          fallbackAdapter.setPaused(true);
+        }
 
         if (!fallbackAdapter.isSpeechRecognitionSupported) {
           setShowAccessibilityFallback(true);
@@ -409,7 +475,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
           setCurrentAiQuestion(lastTurn.text);
           await fallbackAdapter.speakAiQuestion(lastTurn.text);
         } else {
-          await requestNextQuestion();
+          await requestNextQuestion(getRemainingSeconds());
         }
       } catch (err: unknown) {
         if (!cancelled && activeAdapter === fallbackAdapter) {
@@ -466,6 +532,9 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
             }
           },
         });
+        if (!cancelled && activeAdapter === liveAdapter && isTabPausedRef.current) {
+          liveAdapter.setPaused(true);
+        }
       } catch (err: unknown) {
         if (!cancelled && activeAdapter === liveAdapter) {
           await startFallback(getErrorMessage(err, 'Live connection failed'));
@@ -491,11 +560,42 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     retryAttempt,
     handleAdapterTranscript,
     requestNextQuestion,
+    getRemainingSeconds,
     clearThinkingTimer,
     markAiQuestionActive,
     resetThinkingTimer,
     updateVoiceState,
   ]);
+
+  // Pause microphone streaming and AI playback while tab is hidden (FX-2, #330).
+  useEffect(() => {
+    if (loading || notFound || status !== 'LIVE' || mode !== 'voice' || !startedAt) {
+      isTabPausedRef.current = false;
+      setIsTabPaused(false);
+      return;
+    }
+
+    const syncVisibilityPause = () => {
+      const hidden = document.visibilityState === 'hidden';
+      isTabPausedRef.current = hidden;
+      setIsTabPaused(hidden);
+      adapterRef.current?.setPaused?.(hidden);
+      if (hidden) {
+        clearThinkingTimer();
+        setAudioLevel(0);
+      } else {
+        resetThinkingTimer();
+      }
+    };
+
+    syncVisibilityPause();
+    document.addEventListener('visibilitychange', syncVisibilityPause);
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibilityPause);
+      isTabPausedRef.current = false;
+      setIsTabPaused(false);
+    };
+  }, [loading, notFound, status, mode, startedAt, clearThinkingTimer, resetThinkingTimer]);
 
   // In typed mode, trigger the opening interview question if turns are empty (PK-4, #156).
   useEffect(() => {
@@ -504,9 +604,9 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
 
     if (turns.length === 0 && !initialQuestionTriggeredRef.current) {
       initialQuestionTriggeredRef.current = true;
-      void requestNextQuestion();
+      void requestNextQuestion(getRemainingSeconds());
     }
-  }, [loading, notFound, status, sessionId, startedAt, mode, turns.length, requestNextQuestion]);
+  }, [loading, notFound, status, sessionId, startedAt, mode, turns.length, requestNextQuestion, getRemainingSeconds]);
 
   const switchToTypedMode = useCallback(() => {
     setMode('typed');
@@ -545,12 +645,12 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
           return;
         }
         setTypedAnswer('');
-        await requestNextQuestion();
+        await requestNextQuestion(getRemainingSeconds());
       } finally {
         setSubmittingTyped(false);
       }
     },
-    [typedAnswer, submittingTyped, savingTurn, sessionId, persistTurnToServer, requestNextQuestion]
+    [typedAnswer, submittingTyped, savingTurn, sessionId, persistTurnToServer, requestNextQuestion, getRemainingSeconds]
   );
 
   // Live elapsed timer
@@ -626,33 +726,54 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     });
   };
 
-  const handleEndInterview = useCallback(async (reason?: EndReason) => {
-    if (!sessionId || endingRef.current) return;
+  const clearAutoEndTimer = useCallback(() => {
+    if (autoEndRetryTimerRef.current !== null) {
+      clearTimeout(autoEndRetryTimerRef.current);
+      autoEndRetryTimerRef.current = null;
+    }
+  }, []);
+
+  const handleEndInterview = useCallback(async (reason?: EndReason): Promise<boolean> => {
+    if (!sessionId || endingRef.current) return false;
+    clearAutoEndTimer();
     endingRef.current = true;
+    pendingEndReasonRef.current = reason;
     clearThinkingTimer();
     setEnding(true);
+    setEndFailed(false);
     setError('');
     try {
       adapterRef.current?.disconnect();
       await saveQueueRef.current;
       const res = reason ? await endSession(sessionId, reason) : await endSession(sessionId);
       if (res?.success && res.data) {
+        pendingEndReasonRef.current = undefined;
+        setEndFailed(false);
         setStatus('ENDED');
         setEndedAt(res.data.endedAt ?? new Date().toISOString());
         updateVoiceState('IDLE');
         navigate(`/interview/${sessionId}/feedback`);
+        return true;
       } else {
+        setEndFailed(true);
         setError(res?.message || 'Failed to end the interview session.');
+        return false;
       }
     } catch (err: unknown) {
+      setEndFailed(true);
       setError(getErrorMessage(err, 'Failed to end the interview session.'));
+      return false;
     } finally {
       endingRef.current = false;
       setEnding(false);
     }
-  }, [sessionId, navigate, clearThinkingTimer, updateVoiceState]);
+  }, [sessionId, navigate, clearAutoEndTimer, clearThinkingTimer, updateVoiceState]);
 
-  const remainingSeconds = Math.max(0, timeLimitMin * 60 - elapsed);
+  const retryEnding = useCallback(() => {
+    void handleEndInterview(pendingEndReasonRef.current);
+  }, [handleEndInterview]);
+
+  const remainingSeconds = computeRemainingFromElapsed(elapsed, timeLimitMin);
   const hasSentWrapUpCueRef = useRef(false);
 
   useEffect(() => {
@@ -667,13 +788,31 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     if (status !== 'LIVE' || !startedAt || hasAutoEndedRef.current) return;
     if (remainingSeconds === 0) {
       hasAutoEndedRef.current = true;
-      void handleEndInterview();
+
+      const attemptAutoEnd = async (attempt: number) => {
+        const succeeded = await handleEndInterview();
+        if (succeeded || !isMountedRef.current || statusRef.current !== 'LIVE') {
+          return;
+        }
+        const delayMs = AUTO_END_RETRY_DELAYS_MS[attempt];
+        if (delayMs !== undefined) {
+          clearAutoEndTimer();
+          autoEndRetryTimerRef.current = setTimeout(() => {
+            autoEndRetryTimerRef.current = null;
+            if (isMountedRef.current && statusRef.current === 'LIVE') {
+              void attemptAutoEnd(attempt + 1);
+            }
+          }, delayMs);
+        }
+      };
+
+      void attemptAutoEnd(0);
     }
-  }, [status, startedAt, remainingSeconds, handleEndInterview]);
+  }, [status, startedAt, remainingSeconds, handleEndInterview, clearAutoEndTimer]);
 
   const isAiSpeaking = voiceState === 'AI_SPEAKING';
   const isCandidateSpeaking = voiceState === 'CANDIDATE_SPEAKING' || Boolean(liveCandidateSpeech);
-  const isListening = voiceState === 'LISTENING' && !isCandidateSpeaking && !isMuted;
+  const isListening = voiceState === 'LISTENING' && !isCandidateSpeaking && !isMuted && !isTabPaused;
   const isReconnecting = voiceState === 'RECONNECTING';
 
   return {
@@ -694,6 +833,8 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     remainingSeconds,
     loading,
     notFound,
+    loadError,
+    retryLoadSession,
     error,
     voiceWarning,
     connectionFailed,
@@ -703,6 +844,7 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     isCandidateSpeaking,
     isListening,
     isReconnecting,
+    isTabPaused,
     isMuted,
     audioLevel,
     liveCandidateSpeech,
@@ -710,6 +852,8 @@ export function useInterview(timeLimitMin = DEFAULT_TIME_LIMIT_MIN) {
     interviewComplete,
     savingTurn,
     ending,
+    endFailed,
+    retryEnding,
     showAccessibilityFallback,
     setShowAccessibilityFallback,
     fallbackSpeechInput,
