@@ -13,6 +13,8 @@ in `docs/codebase-guide.md`.
     `src/services/` (logic and database) → `prisma/schema.prisma` (tables).
   - `src/middleware/auth.ts`: checks the Supabase token and sets `req.user`. `adminAuth.ts` gates
     the owner dashboard (`ADMIN_EMAILS`, 404 for everyone else).
+    `rate-limit.ts` sets per-user hourly limits on the Gemini-backed routes (429 when over; in
+    memory, so per instance).
   - `src/db.ts` is the Prisma client. `src/errors.ts` holds `AppError`, `NotFoundError` and
     `getUserResourceOr404`.
   - Gemini is called only from services: `gemini.service.ts` (resume), `interviewer.service.ts`

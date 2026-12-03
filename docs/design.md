@@ -275,7 +275,7 @@ sequenceDiagram
     API->>DB: INSERT INTO turns (turnIndex: 2, speaker: CANDIDATE, timestampSec: 15.2)
 
     Note over Candidate,Flash: Phase 4: Interview Wrap-Up & End
-    Room->>Room: Countdown hits 120s left -> sendText("2 minutes remain; start wrapping up")
+    Room->>Room: Countdown hits 120s left -> sendText("2 minutes remain, start wrapping up")
     Candidate->>Room: Clicks "End Interview" -> EndConfirmationDialog opens
     Candidate->>Room: Selects optional endReason & confirms
     Room->>API: POST /api/sessions/sess_123/end { endReason: "finished_early" }
@@ -324,7 +324,7 @@ stateDiagram-v2
         FallbackMode --> TypedMode : Speech recognition unavailable or fails
     }
 
-    LIVE --> ENDED : POST /api/sessions/:id/end (Deliberate End or countdown = 0)
+    LIVE --> ENDED : POST /api/sessions/{id}/end (Deliberate End or countdown = 0)
 
     state ENDED {
         [*] --> Closed : Atomic Prisma Transaction
@@ -348,7 +348,7 @@ stateDiagram-v2
     Pending --> Ready : Worker evaluation succeeds (summary, scores, perAnswer, usage saved)
     Pending --> Failed : Permanent error OR transient error after 3 attempts (timeout > 60s, 429, 5xx)
 
-    Failed --> Pending : POST /api/sessions/:id/feedback/retry (Try again resets error and enqueues job)
+    Failed --> Pending : POST /api/sessions/{id}/feedback/retry (Try again resets error and enqueues job)
 
     state Ready {
         [*] --> Displayed : Candidate views ResultsScreen
@@ -367,7 +367,7 @@ stateDiagram-v2
     Pending --> Processing : Claimed via SELECT ... FOR UPDATE SKIP LOCKED (availableAt <= NOW)
 
     Processing --> Completed : Service handler succeeds (lockedBy & lockedAt cleared)
-    Processing --> Pending : Transient error and attempts < 3 (rate limit sets delayed availableAt; else immediate)
+    Processing --> Pending : Transient error and attempts < 3 (rate limit sets delayed availableAt, else immediate)
     Processing --> Failed : Permanent error OR attempts >= 3 (lastError saved)
     Processing --> Pending : Stale lock reclaimed (lockedAt < NOW - 5 minutes and attempts < 3)
 
