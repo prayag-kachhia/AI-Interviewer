@@ -37,4 +37,17 @@ describe('NewInterview (coverage)', () => {
     expect(screen.queryByText('Interview room')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /start interview/i })).toBeEnabled();
   });
+
+  it('keeps the built-in roles when the role list cannot be fetched', async () => {
+    vi.mocked(api.getRoles).mockRejectedValue(new Error('offline'));
+    render(
+      <MemoryRouter initialEntries={['/new-interview']}>
+        <NewInterview />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    for (const role of ROLES) {
+      expect(screen.getByRole('radio', { name: role.label })).toBeInTheDocument();
+    }
+  });
 });
