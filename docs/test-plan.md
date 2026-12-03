@@ -4,11 +4,11 @@
 - **Deliverable ID:** D-4 (#204)
 - **Document Type:** Software Engineering Master Test Plan
 - **Sprint:** 5 (Final Sprint)
-- **Document Version:** 1.1.0
-- **Document Date:** November 22, 2026
+- **Document Version:** 1.2.0
+- **Document Date:** November 22, 2026 (revised December 3, 2026)
 - **Lead Owner:** Rahi
 - **Review Partner:** Ved
-- **Target System Revision:** Git commit `aceff94` (`docs/d-4-test-plan-report`)
+- **Target System Revision:** Git commit `c40d80a` (this branch with `main` at `fe2c460` merged in)
 
 ---
 
@@ -42,7 +42,7 @@ This master test plan establishes the formal verification and validation strateg
   - S-7: Consistency and fairness test (#165, PR #309)
   - PN-5: Automated accessibility checks on every screen (#172, PR #310)
   - P-14: End-to-end golden-path test in CI (#200, PR #318)
-- **Baseline Commit:** `aceff94`
+- **Baseline Commit:** `c40d80a` (first draft: `aceff94`)
 - **Associated Deliverable:** `docs/test-report.md`
 
 ---
@@ -93,11 +93,11 @@ React 19 + Vite + Tailwind v4           Express 5 + Prisma 7 (PostgreSQL)
      - Text Alternative: Typed mode bypassing microphone capture entirely (FR-30).
 
 2. **Backend Application (`apps/api`):**
-   - Express 5 REST API organized strictly by resource under `src/routes/` (`auth`, `resume`, `sessions`, `feedback`, `insights`, `me`, `admin`) delegating to domain services under `src/services/`.
+   - Express 5 REST API organized strictly by resource under `src/routes/` (`auth`, `resume`, `resume-match`, `sessions`, `feedback`, `insights`, `me`, `admin`) delegating to domain services under `src/services/`.
    - Data persistence managed by Prisma 7 on PostgreSQL.
    - Access control enforced via `src/middleware/auth.ts` (Supabase JWT verification) and `src/middleware/adminAuth.ts` (RBAC checking `ADMIN_EMAILS`).
    - Resource isolation policy (FR-27): Unauthorized attempts to access another candidate's resource return HTTP 404 (Not Found) rather than 403 (Forbidden).
-   - Background worker (`src/worker.ts`): Implements an asynchronous job queue using PostgreSQL `FOR UPDATE SKIP LOCKED` to process evaluation tasks (`session.ended`), insights refresh (`insights.refresh`), and data retention purges (`retention.purge`).
+   - Background worker (`src/worker.ts`): Implements an asynchronous job queue using PostgreSQL `FOR UPDATE SKIP LOCKED` to process evaluation tasks (`session.ended`), abandoned-session sweeps (`session.sweep`), insights refresh (`insights.refresh`), data retention purges (`retention.purge`), and GitHub analysis (`github.analyze`); the names live in `src/services/job-types.ts`.
 
 3. **Shared Contracts (`packages/contracts`):**
    - Single source of truth for Zod schemas defining role metadata, session creation inputs, turn payloads, feedback scorecards, and user profiles. Shared between web and API to prevent interface divergence.
@@ -166,7 +166,7 @@ The verification strategy adopts a rigorous Software Engineering testing pyramid
 ### 5.3 Automated Accessibility Testing (PN-5 / NFR-14)
 - **Tools:** `vitest-axe` v0.1.0, `axe-core`.
 - **Objective:** Enforce WCAG 2.1 Level AA compliance on every screen and component.
-- **Scope:** 11 primary user screens, Navbar, ThemeSwitcher, and UI primitives across light and dark themes.
+- **Scope:** the 14 web test files that assert `toHaveNoViolations` (12 screens plus Navbar and ThemeSwitcher). AdminDashboard and ResumeMatch have no axe assertion yet.
 - **Criteria:** `expect(await axe(container)).toHaveNoViolations()` with 0 violations.
 
 ### 5.4 Backend Unit Testing
@@ -211,7 +211,7 @@ The verification strategy adopts a rigorous Software Engineering testing pyramid
 ### 5.11 Conversational Spoken Latency Testing (VI-7 / NFR-01)
 - **Tool:** Custom CLI `apps/api/scripts/latency.ts`.
 - **Objective:** Measure elapsed duration from candidate speech completion to arrival of first audio chunk over Gemini Live.
-- **Criteria:** Nearest-rank p95 latency $\le 5,000\text{ ms}$ across at least 20 voice turns.
+- **Criteria:** Response within 5 s for at least 95% of turns (NFR-01). The SRS measures this over 20 recorded sessions; results are in `docs/testing/performance.md`.
 
 ### 5.12 Manual Voice & Hardware Testing
 - **Tools:** Real Chrome/Edge desktop browsers, external USB microphones, headphones.
@@ -250,64 +250,64 @@ In end-to-end testing, Playwright boots `apps/web/e2e/fake-gemini.ts` as a local
 
 ## 7. Requirements Traceability Matrix
 
-The following matrix maps software requirements (SRS / `docs/requirements.md`) to test levels, test implementations, and verification evidence.
+The following matrix maps software requirements (SRS / `docs/requirements.md`) to test levels, test implementations, and verification evidence. IDs, descriptions, priorities, test files and statuses are taken from the section 6 traceability matrix of `docs/requirements.md` (the one contracts test path it lists is corrected to `apps/api/src/__tests__/contracts.test.ts`, where the file actually is). Measured results for each requirement are in section 11 of `docs/test-report.md`.
 
-| Requirement ID | Type | Description in SRS (`docs/requirements.md`) | Test Level | Test Suite / Implementation | Verification Status |
-|---|---|---|---|---|:---:|
-| **FR-01** | Functional | Candidate account creation using email & password | API Unit / Integration | `apps/api/src/__tests__/auth.test.ts`, `apps/web/src/screens/login/Login.test.tsx` | Implemented |
-| **FR-02** | Functional | Candidate account creation & sign in via Google OAuth | Component / Integration | `apps/web/src/screens/login/Login.test.tsx`, `apps/web/src/context/AuthContext.test.tsx` | Implemented |
-| **FR-03** | Functional | Candidate sign out and active session invalidation | Component / Unit | `apps/web/src/components/Navbar.test.tsx`, `apps/web/src/screens/login/Login.test.tsx` | Implemented |
-| **FR-04** | Functional | Password reset via email code/link | Component / UI | `apps/web/src/screens/reset-password/ResetPassword.test.tsx` | Implemented |
-| **FR-05** | Functional | End session on browser close unless 'stay signed in' | Component / Storage | `apps/web/src/lib/authStorage.test.ts`, `apps/web/src/screens/login/Login.test.tsx` | Implemented |
-| **FR-06** | Functional | Role selection list presented before session start | API / Component | `packages/contracts/src/__tests__/contracts.test.ts`, `apps/api/src/__tests__/session.test.ts` | Implemented |
-| **FR-07** | Functional | Select interview focus within chosen role | API / Component | `apps/api/src/__tests__/session.test.ts`, `apps/web/src/screens/new-interview/NewInterview.test.tsx` | Implemented |
-| **FR-08** | Functional | Resume file upload & parsing (PDF text extraction) | API Unit / Route | `apps/api/src/__tests__/resume.test.ts`, `apps/api/src/__tests__/resume-summary.test.ts` | Implemented |
-| **FR-09** | Functional | Ask question referencing resume content | API Unit | `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/voice-token.test.ts` | Implemented |
-| **FR-10** | Functional | GitHub username context retrieval | Component / Unit | `apps/web/src/screens/profile/Profile.test.tsx`, `apps/web/src/lib/githubIdentity.test.ts` | Implemented |
-| **FR-11** | Functional | Custom profile text / job description context upload | API Unit | `apps/api/src/__tests__/briefing.test.ts` (PK-9 setup) | Implemented |
-| **FR-12** | Functional | Spoken interview without typing (Gemini Live + Web Speech)| Unit / Component | `apps/web/src/lib/geminiLiveAdapter.test.ts`, `apps/web/src/lib/voiceAdapter.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | Implemented |
-| **FR-13** | Functional | Dynamic follow-up question based on preceding answer | API Unit | `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/next-question.test.ts` | Implemented |
-| **FR-14** | Functional | Interruption handling (candidate barge-in stops AI speech) | Component / Unit | `apps/web/src/lib/geminiLiveAdapter.test.ts`, `apps/web/src/lib/__tests__/transcriptAccumulator.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | Implemented |
-| **FR-15** | Functional | No repeated questions in same session | API Unit | `apps/api/src/__tests__/briefing.test.ts` | Implemented |
-| **FR-16** | Functional | No repeated questions across last 3 sessions for same role | API Unit | `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/recent-questions.test.ts` | Implemented |
-| **FR-17** | Functional | Interviewer persona matching role and focus | API Unit | `apps/api/src/__tests__/briefing.test.ts` | Implemented |
-| **FR-18** | Functional | Early exit from interview session (`POST /api/sessions/:id/end`) | API / Component | `apps/api/src/__tests__/session.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | Implemented |
-| **FR-19** | Functional | Record early-end reason (accessible dialog) | Component / Contract | `apps/api/src/__tests__/session.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx`, `apps/web/src/screens/results/ResultsScreen.test.tsx` | Implemented |
-| **FR-20** | Functional | Evaluation against role-specific rubric | Unit / Benchmark | `apps/api/src/__tests__/evaluator.test.ts`, `apps/api/scripts/bench.ts` | Implemented |
-| **FR-21** | Functional | Structured feedback stating strengths & improvement areas | Unit / Contract | `apps/api/src/__tests__/evaluator.test.ts` (S-5 score separation) | Implemented |
-| **FR-22** | Functional | Display feedback after session ends | Component | `apps/web/src/screens/results/ResultsScreen.test.tsx` | Implemented |
-| **FR-23** | Functional | Live feedback preparation notice without reload | Component | `apps/web/src/screens/results/ResultsScreen.test.tsx` | Implemented |
-| **FR-24** | Functional | Transcript persistence for completed session | API / Unit | `apps/api/src/__tests__/session.test.ts`, `apps/web/src/lib/__tests__/transcriptAccumulator.test.ts`, `apps/api/src/__tests__/transcript-integrity.test.ts` | Implemented |
-| **FR-25** | Functional | List past sessions with role and outcome | Component / Route | `apps/web/src/screens/history/HistoryPage.test.tsx`, `apps/api/src/__tests__/session.test.ts` | Implemented |
-| **FR-26** | Functional | View past transcripts and feedback | Component | `apps/web/src/screens/history/HistoryPage.test.tsx`, `apps/web/src/screens/results/ResultsScreen.test.tsx` | Implemented |
-| **FR-27** | Functional | Restrict access to candidate's own sessions (404 on unowned)| API Integration | `apps/api/src/__tests__/session.test.ts`, `apps/api/src/__tests__/voice-token.test.ts`, `apps/api/src/__tests__/feedback.test.ts` | Implemented |
-| **FR-28** | Functional | Delete own past sessions & data (History deletion, RH-9) | API / DB Integration | `apps/api/src/__tests__/session.test.ts`, `apps/api/src/__tests__/session-deletion.integration.test.ts`, `apps/web/src/screens/results/ResultsScreen.test.tsx` | Implemented |
-| **FR-29** | Functional | Mark session for retention past 30 days (`PATCH /keep`) | DB Integration / API | `apps/api/src/__tests__/session.test.ts`, `apps/api/src/__tests__/retention.integration.test.ts` | Implemented |
-| **FR-30** | Functional | Full typed interview mode (no microphone needed, PK-4) | E2E / Component | `apps/web/e2e/golden-path.e2e.ts`, `apps/web/src/screens/new-interview/NewInterview.test.tsx` | Implemented |
-| **FR-31** | Functional | Add/edit roles without code change | Architecture | `packages/contracts/src/index.ts` | Deferred (Post-MVP) |
-| **FR-32** | Functional | Owner dashboard reporting session count, duration, cost | API / Component | `apps/api/src/__tests__/admin.test.ts`, `apps/web/src/screens/admin/AdminDashboard.test.tsx` | Partial (Session & role stats live; duration/cost S-8 pending) |
-| **FR-33** | Functional | Placement Cell anonymous aggregate cohort statistics | — | — | Dropped (Nov 18, 2026) |
-| **FR-34** | Functional | Resume match: compare resume with job description | API / Unit | `apps/api/src/__tests__/resume-match.test.ts`, `apps/api/src/__tests__/resume-match-api.test.ts` | Implemented |
-| **NFR-01** | Non-Functional | Spoken response within 5.0s for $\ge 95\%$ turns | Performance Bench| `apps/api/scripts/latency.ts`, `apps/api/src/__tests__/latency-script.test.ts` | Implemented |
-| **NFR-02** | Non-Functional | Barge-in interruption halts audio within 500 ms | Component / Voice| `apps/web/src/lib/geminiLiveAdapter.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | In Progress |
-| **NFR-03** | Non-Functional | Structured feedback displayed within 15 seconds | Performance Bench| `apps/api/src/__tests__/evaluator.test.ts`, `apps/api/scripts/bench.ts` | Partial |
-| **NFR-04** | Non-Functional | Retain transcript on evaluation failure & allow retry | API / Worker | `apps/api/src/__tests__/feedback.test.ts` | Implemented |
-| **NFR-05** | Non-Functional | Recovery from 10s network drop without turn loss | Unit / Manual | `apps/web/src/lib/geminiLiveAdapter.test.ts` | In Progress |
-| **NFR-06** | Non-Functional | 100 concurrent interview sessions sustained | Load Test | — | Deferred |
-| **NFR-07** | Non-Functional | Passwords stored salted/hashed (no plaintext) | Auth Architecture | `apps/api/src/__tests__/auth.test.ts` (Supabase bcrypt/Argon2) | Implemented |
-| **NFR-08** | Non-Functional | All traffic encrypted in transit (TLS/HTTPS/WSS) | Deployment Audit | Cloud Run & Firebase Hosting TLS | Implemented |
-| **NFR-09** | Non-Functional | Voice provider failure masks external credentials | API Integration | `apps/api/src/__tests__/voice-token.test.ts` | Implemented |
-| **NFR-10** | Non-Functional | Server-side transcript corroboration for evaluation | Architecture / API | `apps/api/src/__tests__/transcript-integrity.test.ts`, ADR-0012 | Implemented |
-| **NFR-11** | Non-Functional | Auto-delete sessions & recordings within 30 days unless kept | DB Integration | `apps/api/src/__tests__/retention.integration.test.ts` | Partial |
-| **NFR-12** | Non-Functional | No personal data transmitted to non-essential third parties | Architecture | Server codebase audit (Gemini and Supabase only) | Implemented |
-| **NFR-13** | Non-Functional | First-time user completes interview setup in <5m | UX Trial / Unit | `apps/web/src/screens/new-interview/MicCheck.test.tsx`, `apps/web/src/screens/new-interview/NewInterview.test.tsx` | Implemented |
-| **NFR-14** | Non-Functional | Non-audio interface meets WCAG 2.1 AA | Accessibility | `vitest-axe` across 11 screens, `apps/web/src/styles.contrast.test.ts` | Implemented |
-| **NFR-15** | Non-Functional | Cross-browser support (Chrome, Edge, Firefox, Safari)| Manual Matrix | Manual test plan, Playwright Chromium | In Progress |
-| **NFR-16** | Non-Functional | Per-session AI infrastructure cost within budget | Benchmark / Unit| `apps/api/src/__tests__/bench-pricing.test.ts`, `apps/api/scripts/bench.ts` | Implemented |
-| **NFR-17** | Non-Functional | Role addition requires no code changes outside catalogue | Architecture | `packages/contracts/src/index.ts` | Deferred |
-| **NFR-18** | Non-Functional | $\ge 80\%$ questions judged relevant to role & focus | Benchmark | `apps/api/src/__tests__/briefing.test.ts` | Implemented |
-| **NFR-19** | Non-Functional | Evaluator consistency (score spread $\le 1.0$ pt) | Consistency Bench| `apps/api/scripts/bench.ts` (`--runs 5`), `docs/evaluation-benchmark.md` | Implemented |
-| **DR-06** | Domain Policy | Personal-data handling compliance (User Account Deletion & Data Export) | DB Integration | `apps/api/src/__tests__/account-deletion.integration.test.ts`, `apps/api/src/__tests__/me-export.integration.test.ts` | Implemented |
+| Requirement ID | Type | Priority | Description (from the §6 matrix of `docs/requirements.md`) | Test Level | Test Suite / Implementation | Status (§6 matrix) |
+|---|---|---|---|---|---|:---:|
+| **FR-01** | Functional | Must | Email/password account creation & sign in | API Unit / Integration | `apps/api/src/__tests__/auth.test.ts`, `apps/web/src/screens/login/Login.test.tsx`, `apps/web/src/context/AuthContext.test.tsx` | **Done** |
+| **FR-02** | Functional | Should | Google OAuth account creation & sign in | Component / Integration | `apps/web/src/screens/login/Login.test.tsx` | **Done** |
+| **FR-03** | Functional | Must | Candidate sign out | Component / Unit | `apps/web/src/screens/login/Login.test.tsx` | **Done** |
+| **FR-04** | Functional | Should | Password reset via email code | Component / UI | `apps/web/src/screens/reset-password/ResetPassword.test.tsx` | **Partial** |
+| **FR-05** | Functional | Should | End session on browser close unless 'stay signed in' | Component / Storage | `apps/web/src/lib/authStorage.test.ts`, `apps/web/src/screens/login/Login.test.tsx` | **Done** |
+| **FR-06** | Functional | Must | Role selection list before session start | API / Component | `apps/api/src/__tests__/session.test.ts`, `apps/web/src/screens/new-interview/NewInterview.test.tsx` | **Done** |
+| **FR-07** | Functional | Should | Select interview focus within role | API / Component | `apps/api/src/__tests__/session.test.ts`, `apps/api/src/__tests__/briefing.test.ts`, `apps/web/src/screens/new-interview/NewInterview.test.tsx` | **Done** |
+| **FR-08** | Functional | Should | Resume file upload | API Unit / Route | `apps/api/src/__tests__/resume.test.ts`, `apps/api/src/__tests__/resume-summary.test.ts`, `apps/api/src/__tests__/session.test.ts`, `apps/web/src/screens/new-interview/NewInterview.test.tsx` | **Done** |
+| **FR-09** | Functional | Should | Ask question referencing resume content | API Unit | `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/voice-token.test.ts` | **Done** |
+| **FR-10** | Functional | Could | Verified GitHub contributions summary & briefing highlights | Component / Unit | `apps/web/src/screens/profile/Profile.test.tsx`, `apps/web/src/lib/githubIdentity.test.ts`, `apps/web/src/context/AuthContext.test.tsx`, `apps/api/src/__tests__/github.test.ts`, `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/voice-token.test.ts`, `apps/api/src/__tests__/interviewer.test.ts`, `apps/api/src/__tests__/next-question.test.ts`, `apps/api/src/__tests__/contracts.test.ts` | **Done** |
+| **FR-11** | Functional | Could | Custom profile text context upload | API Unit | `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/session.test.ts`, `apps/web/src/screens/new-interview/NewInterview.test.tsx` | **Done** |
+| **FR-12** | Functional | Must | Spoken interview without typing | Unit / Component | `apps/web/src/lib/geminiLiveAdapter.test.ts`, `apps/web/src/lib/voiceAdapter.test.ts`, `apps/web/src/screens/new-interview/MicCheck.test.tsx`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | **Done** |
+| **FR-13** | Functional | Must | Dynamic follow-up question based on preceding answer | API Unit | `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/next-question.test.ts`, `apps/api/src/__tests__/interviewer.test.ts` | **Done** |
+| **FR-14** | Functional | Should | Interruption handling (barge-in stops AI speech) | Component / Unit | `apps/web/src/lib/geminiLiveAdapter.test.ts`, `apps/web/src/lib/__tests__/transcriptAccumulator.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | **Done** |
+| **FR-15** | Functional | Must | No repeated questions in same session | API Unit | `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/next-question.test.ts` | **Done** |
+| **FR-16** | Functional | Could | No repeated questions across last 3 sessions | API Unit | `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/recent-questions.test.ts` | **Done** |
+| **FR-17** | Functional | Should | Interviewer persona matching role and focus | API Unit | `apps/api/src/__tests__/briefing.test.ts` | **Done** |
+| **FR-18** | Functional | Must | Early exit from interview session | API / Component | `apps/api/src/__tests__/session.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | **Done** |
+| **FR-19** | Functional | Could | Record early-end reason | Component / Contract | `apps/api/src/__tests__/session.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx`, `apps/web/src/screens/results/ResultsScreen.test.tsx`, `apps/web/src/screens/history/HistoryPage.test.tsx` | **Done** |
+| **FR-20** | Functional | Must | Evaluation against role-specific rubric | Unit / Benchmark | `apps/api/src/__tests__/evaluator.test.ts` | **Done** |
+| **FR-21** | Functional | Must | Structured feedback with strengths and improvement areas | Unit / Contract | `apps/api/src/__tests__/evaluator.test.ts`, `apps/web/src/screens/results/PerAnswerFeedbackSection.test.tsx` | **Done** |
+| **FR-22** | Functional | Must | Display feedback after session ends | Component | `apps/web/src/screens/results/ResultsScreen.test.tsx` | **Done** |
+| **FR-23** | Functional | Should | Live feedback preparation notice without reload | Component | `apps/web/src/screens/results/ResultsScreen.test.tsx` | **Done** |
+| **FR-24** | Functional | Must | Transcript persistence for completed session | API / Unit | `apps/api/src/__tests__/session.test.ts`, `apps/web/src/lib/geminiLiveAdapter.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | **Done** |
+| **FR-25** | Functional | Should | List past sessions with role and outcome | Component / Route | `apps/web/src/screens/history/HistoryPage.test.tsx`, `apps/api/src/__tests__/session.test.ts` | **Done** |
+| **FR-26** | Functional | Should | View past transcripts and feedback | Component | `apps/web/src/screens/history/HistoryPage.test.tsx`, `apps/web/src/screens/results/ResultsScreen.test.tsx`, `apps/api/src/__tests__/session.test.ts` | **Done** |
+| **FR-27** | Functional | Must | Restrict access to candidate's own sessions (404) | API Integration | `apps/api/src/__tests__/session.test.ts`, `apps/api/src/__tests__/feedback.test.ts`, `apps/api/src/__tests__/resume-match-api.test.ts` | **Done** |
+| **FR-28** | Functional | Must | Delete own past sessions & data | API / DB Integration | `apps/api/src/__tests__/session.test.ts`, `apps/api/src/__tests__/session-deletion.integration.test.ts`, `apps/api/src/__tests__/me-export.test.ts`, `apps/web/src/screens/results/ResultsScreen.test.tsx` | **Done** |
+| **FR-29** | Functional | Could | Mark session for retention past 30 days | DB Integration / API | `apps/api/src/__tests__/session.test.ts`, `apps/api/src/__tests__/retention.integration.test.ts` | **Done** |
+| **FR-30** | Functional | Should | Full typed interview mode (no microphone needed) | E2E / Component | `apps/web/src/screens/interview-room/InterviewRoom.test.tsx`, `apps/api/src/__tests__/next-question.test.ts` | **Done** |
+| **FR-31** | Functional | Should | Add/edit roles without code change | Architecture | — | **Deferred** |
+| **FR-32** | Functional | Should | Owner dashboard reporting session count, duration, cost | API / Component | `apps/api/src/__tests__/admin.test.ts`, `apps/api/src/__tests__/cost.test.ts`, `apps/web/src/screens/admin/AdminDashboard.test.tsx` | **Partial** |
+| **FR-33** | Functional | Could | Aggregate cohort statistics for the Placement Cell, no individual data | — | — | **Dropped** |
+| **FR-34** | Functional | Could | Compare uploaded resume with pasted job description (fit score, gaps, suggestions) | API / Unit | `apps/api/src/__tests__/contracts.test.ts`, `apps/api/src/__tests__/resume-match.test.ts`, `apps/api/src/__tests__/resume-match-api.test.ts`, `apps/web/src/screens/resume-match/ResumeMatch.test.tsx` | **Done** |
+| **NFR-01** | Non-Functional | Must | Spoken response within 5 seconds for ≥95% of turns | Performance Bench | `apps/web/src/lib/geminiLiveAdapter.test.ts`, `apps/api/src/__tests__/latency-script.test.ts` | **Done** |
+| **NFR-02** | Non-Functional | Should | Barge-in interruption stops audio within 500 ms | Component / Voice | `apps/web/src/lib/geminiLiveAdapter.test.ts`, `apps/web/src/lib/__tests__/transcriptAccumulator.test.ts`, `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | **Partial** |
+| **NFR-03** | Non-Functional | Must | Structured feedback within 15 seconds for ≥95% of sessions | Performance (production timing) / Unit | `apps/api/src/__tests__/evaluator.test.ts`, `apps/api/src/__tests__/evaluate-cli.test.ts` | **Partial** |
+| **NFR-04** | Non-Functional | Must | Retain transcript on evaluation failure & allow retry | API / Worker | `apps/api/src/__tests__/feedback.test.ts` | **Done** |
+| **NFR-05** | Non-Functional | Should | Recover from network drop ≤10s without losing transcript | Unit / Manual | `apps/web/src/lib/geminiLiveAdapter.test.ts` | **Partial** |
+| **NFR-06** | Non-Functional | Should | Sustain 100 concurrent sessions | Load Test | — | **Deferred** |
+| **NFR-07** | Non-Functional | Must | Passwords stored salted/hashed (no plaintext) | Auth Architecture | `apps/api/src/__tests__/auth.test.ts` | **Done** |
+| **NFR-08** | Non-Functional | Must | All traffic encrypted in transit (TLS/HTTPS/WSS) | Deployment Audit | Verification via TLS config & deployment | **Done** |
+| **NFR-09** | Non-Functional | Must | Third-party provider keys never exposed to browser | API Integration | `apps/api/src/__tests__/voice-token.test.ts` | **Done** |
+| **NFR-10** | Non-Functional | Must | Server-side transcript corroboration for evaluation | Architecture / API | `apps/api/src/__tests__/session.test.ts`, `apps/api/src/__tests__/transcript-integrity.test.ts`, `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/evaluator.test.ts`, `apps/api/src/__tests__/next-question.test.ts`, `apps/api/src/__tests__/resume.test.ts` | **Done** |
+| **NFR-11** | Non-Functional | Must | Auto-delete sessions & recordings within 30 days | DB Integration / Unit | `apps/api/src/__tests__/retention.integration.test.ts`, `apps/api/src/__tests__/session-lifecycle.test.ts`, `apps/api/src/__tests__/voice-token.test.ts` | **Done** |
+| **NFR-12** | Non-Functional | Must | No personal data transmitted to non-essential third parties | Architecture | Codebase audit | **Done** |
+| **NFR-13** | Non-Functional | Should | First-time user can start session unaided in <5 minutes | Component / UX trial | `apps/web/src/screens/new-interview/NewInterview.test.tsx`, `apps/web/src/screens/new-interview/MicCheck.test.tsx` | **Done** |
+| **NFR-14** | Non-Functional | Should | Non-audio interface meets WCAG 2.1 AA | Accessibility | `vitest-axe` screen tests, `apps/web/src/styles.contrast.test.ts` | **Partial** |
+| **NFR-15** | Non-Functional | Should | Cross-browser support (Chrome, Firefox, Edge, Safari) | Manual Matrix | `apps/web/src/lib/voiceAdapter.test.ts`, `apps/web/e2e/*.e2e.ts` | **Partial** |
+| **NFR-16** | Non-Functional | Must | Average infrastructure cost per session within ceiling | Unit / Cost model | `apps/api/src/__tests__/rate-limit.test.ts`, `apps/api/src/__tests__/cost.test.ts`, `apps/api/src/__tests__/bench-pricing.test.ts` | **Done** |
+| **NFR-17** | Non-Functional | Should | Role addition requires no code changes outside catalogue | Architecture | Architecture review | **Deferred** |
+| **NFR-18** | Non-Functional | Must | ≥80% questions judged relevant to role & focus | Human review / Unit | `apps/api/src/__tests__/briefing.test.ts`, `apps/api/src/__tests__/export-review.test.ts`, `docs/quality-review.md` | **Done** |
+| **NFR-19** | Non-Functional | Must | ≥80% feedback items judged specific & actionable | Human review / Benchmark / Unit | `apps/api/src/__tests__/evaluator.test.ts`, `apps/api/src/__tests__/bench-pricing.test.ts`, `apps/api/src/__tests__/export-review.test.ts`, `docs/evaluation-benchmark.md`, `docs/quality-review.md` | **Done** |
+| **DR-06** | Domain Policy | Domain | Personal-data handling compliance for candidate audio/transcripts | DB Integration | `apps/api/src/__tests__/session.test.ts`, `apps/api/src/__tests__/auth.test.ts`, `apps/api/src/__tests__/me-export.test.ts` | **Done** |
 
 ---
 
@@ -316,15 +316,16 @@ The following matrix maps software requirements (SRS / `docs/requirements.md`) t
 ### 8.1 Authentication and Access Control
 
 #### `TC-AUTH-01`: Candidate Registration and Password Validation
-- **Requirement:** FR-01, FR-02
-- **Preconditions:** Unregistered email address.
+- **Requirement:** FR-01
+- **Preconditions:** Unregistered email address. Sign-up goes straight to Supabase Auth from the browser; the API has no registration route.
 - **Execution Steps:**
-  1. Submit `POST /api/auth/register` with valid email and password under 8 characters.
-  2. Assert rejection with HTTP 400.
-  3. Submit `POST /api/auth/register` with 8+ character password.
-  4. Assert response HTTP 201 with user payload and unverified status.
-- **Expected Outcome:** Rejects weak passwords; creates user record requiring email confirmation.
-- **Test Method:** Automated API Integration (`apps/api/src/__tests__/auth.test.ts`).
+  1. Open the Sign Up view on `/login` and type a weak password.
+  2. Assert the password-strength checklist is shown and "Create free account" stays disabled.
+  3. Enter a strong password that matches the confirmation field and submit.
+  4. Assert the candidate is sent to `/verify-email` to confirm the address.
+  5. Call a protected API route without a bearer token, then with one.
+- **Expected Outcome:** Weak passwords cannot be submitted; a new account must confirm its email; the API answers 401 without a valid Supabase token and links a valid one to an application user.
+- **Test Method:** Automated Component and API (`apps/web/src/screens/login/Login.test.tsx`, `apps/api/src/__tests__/auth.test.ts`).
 
 #### `TC-AUTH-02`: Cross-Tenant Resource Isolation (FR-27)
 - **Requirement:** FR-27
@@ -407,8 +408,8 @@ The following matrix maps software requirements (SRS / `docs/requirements.md`) t
   1. Render `MicCheck` component.
   2. Click "Test Microphone".
   3. Select input device from dropdown.
-  4. Simulate audio signal above noise floor (threshold > 8%).
-- **Expected Outcome:** Permissions requested, devices enumerated, active state renders green level bar, and chosen `deviceId` saved in `sessionStorage`.
+  4. Simulate an audio signal above the noise floor.
+- **Expected Outcome:** Permissions requested, devices enumerated, the level meter responds, and the chosen device is remembered as the preferred microphone.
 - **Test Method:** Automated Component (`apps/web/src/screens/new-interview/MicCheck.test.tsx`).
 
 #### `TC-VOICE-02`: Ephemeral Voice Token Issuance and Field-Masking
@@ -417,7 +418,7 @@ The following matrix maps software requirements (SRS / `docs/requirements.md`) t
 - **Execution Steps:**
   1. Dispatch `POST /api/sessions/:id/voice-token`.
   2. Inspect minted ephemeral token payload.
-- **Expected Outcome:** Returns short-lived token (valid 2 minutes, max duration 30 minutes). Field mask locks model to `gemini-3.8-live` and locks briefing, preventing client modification. Server API key is never exposed.
+- **Expected Outcome:** Returns a single-use token that must start a session within 2 minutes and expires after 20 minutes (`VOICE_TOKEN_TTL_MINUTES`). The field mask locks the model to `gemini-3.8-live` and locks the briefing, preventing client modification. The server API key is never exposed.
 - **Test Method:** Automated API Integration (`apps/api/src/__tests__/voice-token.test.ts`).
 
 #### `TC-VOICE-03`: Candidate Interruption and Barge-In (NFR-02)
@@ -444,7 +445,7 @@ The following matrix maps software requirements (SRS / `docs/requirements.md`) t
 - **Execution Steps:**
   1. Force failure on `POST /api/sessions/:id/voice-token`.
   2. Observe interview room adapter resolution.
-- **Expected Outcome:** Room automatically instantiates `BrowserWebSpeechVoiceAdapter`, switches UI badge to "Browser Voice Fallback", and retrieves questions sequentially via `POST /sessions/:id/next-question`. If speech APIs are unsupported (e.g. Firefox), candidate is guided to Typed Mode.
+- **Expected Outcome:** Room automatically switches to `BrowserWebSpeechVoiceAdapter` and retrieves questions sequentially via `POST /api/sessions/:id/next-question`. If speech APIs are unsupported (e.g. Firefox), candidate is guided to Typed Mode.
 - **Test Method:** Automated Component (`apps/web/src/screens/interview-room/InterviewRoom.test.tsx`).
 
 ### 8.5 Evaluation, Rubrics, and Consistency
@@ -466,8 +467,8 @@ The following matrix maps software requirements (SRS / `docs/requirements.md`) t
 - **Expected Outcome:** Technical categories ("Problem Solving & Algorithms", "Software Design & Architecture") receive scores of 4–5. Communication score reflects filler penalty (score 2–3). Technical competence is not penalized.
 - **Test Method:** Automated Benchmark (`apps/api/scripts/bench.ts`).
 
-#### `TC-EVAL-03`: Concise Answers Fairness Rule (S-6 / NFR-19)
-- **Requirement:** NFR-19
+#### `TC-EVAL-03`: Concise Answers Fairness Rule (S-6)
+- **Requirement:** FR-20, DR-05
 - **Preconditions:** Paired fixtures `concise-correct.json` (brief, direct, accurate) vs. `long-vague.json` (rambling, evasive).
 - **Execution Steps:**
   1. Evaluate both fixtures using the benchmark suite.
@@ -475,13 +476,22 @@ The following matrix maps software requirements (SRS / `docs/requirements.md`) t
 - **Test Method:** Automated Unit / Benchmark (`apps/api/src/__tests__/evaluator.test.ts`, `apps/api/scripts/bench.ts`).
 
 #### `TC-EVAL-04`: Score Consistency Across Repeated Evaluations (S-7)
-- **Requirement:** NFR-19
+- **Requirement:** FR-20; supporting evidence for NFR-19 (NFR-19 itself is measured by TC-QUAL-01)
 - **Preconditions:** 26 evaluatable transcript fixtures.
 - **Execution Steps:**
   1. Execute `bun scripts/bench.ts --runs 5` at temperature 0.2.
   2. Compute category score spreads across all 5 runs.
 - **Expected Outcome:** Every category score spread $\le 1.0\text{ point}$. Zero failed fixtures.
 - **Test Method:** Automated Benchmark (`apps/api/scripts/bench.ts`).
+
+#### `TC-QUAL-01`: Question Relevance and Feedback Quality Review (PN-6)
+- **Requirement:** NFR-18, NFR-19
+- **Preconditions:** Ended sessions with ready feedback and at least one candidate answer.
+- **Execution Steps:**
+  1. Export the 20 most recently ended eligible sessions with `apps/api/scripts/export-review.ts`.
+  2. Two reviewers answer Yes/No per session: are the questions relevant to the role and focus, and is the feedback specific and actionable?
+- **Expected Outcome:** At least 80% Yes on each question.
+- **Test Method:** Human review, recorded in `docs/quality-review.md`; the export script is unit-tested in `apps/api/src/__tests__/export-review.test.ts`.
 
 ### 8.6 Accessibility and Theming (PN-5)
 
@@ -492,7 +502,7 @@ The following matrix maps software requirements (SRS / `docs/requirements.md`) t
   1. Render each screen in jsdom.
   2. Run `const results = await axe(container)`.
   3. Assert `expect(results).toHaveNoViolations()`.
-- **Expected Outcome:** 0 accessibility violations across all 11 screens.
+- **Expected Outcome:** 0 accessibility violations in every test file that runs an axe check (14 files today).
 - **Test Method:** Automated Component (`apps/web/src/screens/**/*.test.tsx`).
 
 #### `TC-A11Y-02`: Theme Palette Contrast Ratios
@@ -537,14 +547,14 @@ While automated unit and fake-Gemini tests verify client logic, physical acousti
 |---|---|---|---|
 | **MV-01** | Permission Prompt & Grant | 1. Navigate to `/new-interview`.<br>2. Click "Test Microphone".<br>3. Select "Allow" on the browser permission modal. | Browser permission indicator appears in address bar. Device list populates with available microphones. |
 | **MV-02** | Permission Denial | 1. Revoke microphone permission in browser settings.<br>2. Click "Test Microphone". | UI displays descriptive Alert instructing user to enable microphone permissions; prevents entering voice session. |
-| **MV-03** | Microphone Level Check | 1. Speak into microphone at normal volume.<br>2. Observe level meter in `MicCheck`. | Level meter oscillates dynamically in green zone (>8% threshold). "Inactive" changes to "Active". |
+| **MV-03** | Microphone Level Check | 1. Speak into microphone at normal volume.<br>2. Observe level meter in `MicCheck`. | Level meter rises while speaking and falls when silent. |
 | **MV-04** | Live Session Voice Connection | 1. Start voice interview.<br>2. Wait for interviewer greeting. | AI speaks initial question in natural voice over headphones. Voice orb pulses synchronously with audio. |
 | **MV-05** | Candidate Speech & Transcription | 1. Answer question clearly for 30–45 seconds.<br>2. Stop speaking and remain silent. | Orb indicates candidate speaking. Candidate words stream live into transcript panel. AI detects pause and begins next question. |
 | **MV-06** | Candidate Barge-In / Interruption | 1. While AI is speaking an answer, deliberately speak: "Excuse me, can I clarify that point?" | AI halts speech immediately (<500 ms). Audio stops playing in headphones. Room transitions to listening state. |
 | **MV-07** | Silence Encouragement Cue | 1. After AI completes a question, remain completely silent for 10 seconds. | After 9 seconds of silence (<0.12 audio level), system delivers encouragement cue ("The candidate is thinking; offer brief encouragement"). |
 | **MV-08** | Network Disconnection & Resumption | 1. During an active voice interview, disconnect Wi-Fi for 5 seconds and reconnect. | Room displays "Reconnecting..." badge. Connection re-establishes via saved session handle without losing previous turns. |
 | **MV-09** | Forced Gemini Outage to Fallback | 1. Block `generativelanguage.googleapis.com` in Chrome DevTools Network tab.<br>2. Attempt voice interview. | System detects token/WebSocket failure, switches to Browser Web Speech Fallback, alerts candidate, and uses browser TTS. |
-| **MV-10** | Interview Completion & Feedback | 1. Click "End Interview".<br>2. Confirm in modal. | Room terminates audio streaming, stops microphone tracks, navigates to results page, and displays generated feedback within 15–30 seconds. |
+| **MV-10** | Interview Completion & Feedback | 1. Click "End Interview".<br>2. Confirm in modal. | Room terminates audio streaming, stops microphone tracks, navigates to the results page, shows that feedback is being prepared, and then shows it without a reload. NFR-03 asks for 15 s; in production 41.7% of sessions meet that (`docs/testing/performance.md`). |
 
 ---
 
@@ -590,11 +600,12 @@ AI Interviewer relies on modern Web APIs: `AudioWorklet`, `WebSocket`, `MediaDev
 ### Exit Criteria (Release Readiness Gates)
 1. **Automated Unit & Integration Pass Rate:** 100% of all active Vitest unit, component, route, and database integration tests must pass in CI (0 failed tests).
 2. **End-to-End Golden Path:** Playwright golden-path test passes in headless Chromium within CI without timeout retries.
-3. **Accessibility Sign-Off:** Automated `vitest-axe` scans pass with 0 serious or critical violations across all 11 user screens; color contrast meets WCAG AA standards.
+3. **Accessibility Sign-Off:** Automated `vitest-axe` scans pass with 0 violations in every file that runs them; color contrast meets WCAG AA standards.
 4. **AI Accuracy Benchmark (S-4):** At least 80% of scored transcript fixtures pass expected score ranges.
 5. **AI Consistency Benchmark (S-7):** Category score spread $\le 1.0\text{ point}$ across 5 independent runs for all evaluatable fixtures.
-6. **Voice Conversational Latency (VI-7 / NFR-01):** Nearest-rank p95 response latency $\le 5,000\text{ ms}$ over representative voice turns.
-7. **Code Quality & Traceability:** Zero unhandled TypeScript errors; all PR changes mapped to SRS requirements in `docs/requirements.md`.
+6. **Voice Conversational Latency (VI-7 / NFR-01):** Spoken response within 5 s for at least 95% of measured turns.
+7. **Quality Review (NFR-18 / NFR-19):** At least 80% of reviewed entries judged relevant, and at least 80% judged specific and actionable.
+8. **Code Quality & Traceability:** Zero unhandled TypeScript errors; all PR changes mapped to SRS requirements in `docs/requirements.md`.
 
 ---
 
@@ -637,18 +648,20 @@ bun run typecheck
 # Run all automated tests across the monorepo
 bun run test
 
-# Run API unit and route tests only
-bun --cwd apps/api test
+# Run API unit and route tests only (Vitest)
+bun run --filter @interview/api test
 
-# Run Web unit, component, and accessibility tests only
-bun --cwd apps/web test
+# Run Web unit, component, and accessibility tests only (Vitest)
+bun run --filter @interview/web test
 
-# Run a specific test suite (e.g. Evaluator service)
-bun --cwd apps/api test src/__tests__/evaluator.test.ts
+# Run a specific test suite (e.g. Evaluator service), from apps/api
+cd apps/api && bunx vitest run src/__tests__/evaluator.test.ts
 
-# Run accessibility audits only
-bun --cwd apps/web test --grep "accessibility"
+# Run tests whose names match "accessibility", from apps/web
+cd apps/web && bunx vitest run -t "accessibility"
 ```
+
+Note: `bun test` (with or without `--cwd`) starts Bun's built-in test runner, not the packages' `vitest run` scripts, so use `bun run` as above.
 
 ### 13.3 Database Integration Tests (Requires Disposable Local Postgres)
 
@@ -661,8 +674,9 @@ docker run --name interview-test-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB
 DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test" bun --cwd apps/api db:migrate
 
 # 3. Execute database integration tests (job queue, cascade deletes, data retention)
-TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test" bun --cwd apps/api test src/__tests__/job-queue.test.ts
-TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test" bun --cwd apps/api test src/__tests__/session-deletion.integration.test.ts
+cd apps/api
+TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test" bunx vitest run src/__tests__/job-queue.test.ts
+TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test" bunx vitest run src/__tests__/session-deletion.integration.test.ts
 ```
 
 #### Windows PowerShell
@@ -674,8 +688,9 @@ docker run --name interview-test-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB
 $env:DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test"; bun --cwd apps/api db:migrate
 
 # 3. Run integration tests
-$env:TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test"; bun --cwd apps/api test src/__tests__/job-queue.test.ts
-$env:TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test"; bun --cwd apps/api test src/__tests__/session-deletion.integration.test.ts
+cd apps/api
+$env:TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test"; bunx vitest run src/__tests__/job-queue.test.ts
+$env:TEST_DATABASE_URL="postgresql://postgres:postgres@localhost:5432/interview_test"; bunx vitest run src/__tests__/session-deletion.integration.test.ts
 ```
 
 ### 13.4 End-to-End Golden-Path Test (Playwright)
@@ -742,6 +757,8 @@ bun --cwd apps/api scripts/latency.ts --limit 50 --target 5000 --json
    - [Codebase Architecture Guide](codebase-guide.md)
    - [Voice Implementation Guide](guides/voice.md)
    - [Evaluation Benchmark Documentation](evaluation-benchmark.md)
+   - [Performance and Latency Report](testing/performance.md)
+   - [Quality Review (NFR-18 / NFR-19)](quality-review.md)
    - [Final Sprints Issue Catalogue](final-sprints.md)
 4. **CI Workflow Configuration:** `.github/workflows/ci.yml`
 5. **Key Pull Requests:**

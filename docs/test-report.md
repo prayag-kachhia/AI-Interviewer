@@ -4,13 +4,15 @@
 - **Deliverable ID:** D-4 (#204)
 - **Document Type:** Software Engineering Test Execution & Quality Report
 - **Sprint:** 5 (Final Sprint)
-- **Document Version:** 1.0.0
-- **Report Date:** November 22, 2026
+- **Document Version:** 1.1.0
+- **Report Date:** November 22, 2026 (revised December 3, 2026)
 - **Lead Owner:** Rahi
 - **Review Partner:** Ved
-- **Target System Revision:** Git commit `aceff94` (`docs/d-4-test-plan-report`)
-- **Primary CI Evidence:** GitHub Actions Workflow Run CI #396 (November 22, 2026)
+- **Target System Revision:** Git commit `c40d80a` (this branch with `main` at `fe2c460` merged in). Later commits on the branch change only these two documents.
+- **Primary Test Evidence:** a local Vitest run on `c40d80a` (section 3), plus the measured results in `docs/testing/performance.md`, `docs/quality-review.md` and `docs/evaluation-benchmark.md`
 - **Associated Deliverable:** `docs/test-plan.md`
+
+> **Revision note (December 3, 2026).** The first draft quoted GitHub Actions run CI #396 on commit `aceff94` (test totals, job durations, 18/18 database tests, a 1-scenario Playwright run). Those figures can't be checked from the repository, and they no longer match the code, so they have been removed. Test totals below come from a run on `c40d80a`. Requirement IDs, definitions, priorities and statuses follow the section 6 matrix of `docs/requirements.md`.
 
 ---
 
@@ -35,7 +37,7 @@
 
 ## 1. Executive Summary
 
-This report delivers the comprehensive empirical testing evidence for the **AI Interviewer** platform, validating sprint deliveries S-4 (evaluator accuracy benchmark), S-7 (score consistency and fairness), PN-5 (accessibility audits), and P-14 (end-to-end golden path in CI) on base commit `aceff94`.
+This report delivers the comprehensive empirical testing evidence for the **AI Interviewer** platform, validating sprint deliveries S-4 (evaluator accuracy benchmark), S-7 (score consistency and fairness), PN-5 (accessibility audits), and P-14 (end-to-end golden path in CI) on commit `c40d80a`.
 
 Testing combined automated static typechecking, frontend component tests, route integration tests with Supertest, transactional PostgreSQL integration tests, an end-to-end golden-path browser test in Playwright, empirical LLM accuracy and consistency benchmarks, conversational spoken voice response latency analysis, automated WCAG 2.1 AA accessibility scans, and structured manual voice checks.
 
@@ -43,17 +45,18 @@ Testing combined automated static typechecking, frontend component tests, route 
 
 | Evaluation Area | Key Metrics & Observed Results | Acceptance Criteria | Assessment Status |
 |---|---|---|:---:|
-| **Continuous Integration (CI #396)** | 3/3 jobs passed (`check`: 59s, `docker`: 57s, `e2e`: 58s). Overall duration: 1m 02s. | All jobs exit with code 0 on `main` push. | [PASS] Verified |
-| **Automated Unit & Integration (CI)** | 68 test files passed; 1,091 tests passed, 0 failed, 0 skipped (API: 553, Web: 538). | 100% of test suites passing. | [PASS] Verified |
-| **End-to-End Golden Path (P-14)** | 1 Playwright scenario passed in Chromium (14.9s execution, 16.7s suite). | Full typed candidate flow completes. | [PASS] Verified |
-| **Combined CI Automated Count** | **1,092 passed tests** (1,091 Vitest + 1 Playwright). | 100% automated test pass rate. | [PASS] Verified |
-| **Database Integration Suites** | 18/18 database tests passed in CI (job queue 9/9, cascade 7/7, export/purge 2/2). | Full transactional integrity & queue safety. | [PASS] Verified |
+| **Continuous Integration** | `.github/workflows/ci.yml` defines three jobs: `check`, `docker`, `e2e`. | All jobs pass on every pull request and push to `main`. | Defined (run results are on GitHub, not in the repo) |
+| **Automated Unit & Integration (Vitest, `c40d80a`)** | 81 test files; 1,542 tests: 1,516 passed, 26 skipped, 0 failed (API: 943 = 917 passed + 26 skipped; Web: 599 passed). | 0 failed tests. | [PASS] 0 failed |
+| **End-to-End (P-14, TS-8)** | 8 Playwright specs in `apps/web/e2e/`; CI runs them in Chromium only (`--project=chromium`). Not run for this report (needs a database and Supabase test account). | Golden path passes in CI. | Not run here |
+| **Database Integration Suites** | 26 database-backed tests (in 5 files) skip without `TEST_DATABASE_URL`; CI's `check` job sets it. | Run in CI against Postgres 16. | Skipped locally |
 | **AI Evaluation Accuracy (S-4)** | 9/10 fixtures passed within expected score ranges (90.0% accuracy). | At least 80.0% ($\ge 8/10$) accuracy. | [PASS] Threshold Met |
 | **Evaluation Latency (S-4 / S-7)** | S-4 p95: 43,888 ms; S-7 p95: 25,741 ms (asynchronous background worker). | Target p95 < 15,000 ms. | [FAIL] Target Missed |
 | **Score Consistency Spread (S-7)** | 26/26 evaluatable fixtures passed with category spread $\le 1.0\text{ pt}$ (100% PASS). | Category spread $\le 1.0\text{ pt}$ across 5 runs. | [PASS] Verified |
-| **Accessibility Compliance (PN-5)** | 0 axe-core violations across all 11 user screens; 45 theme contrast tests passed. | WCAG 2.1 Level AA automated compliance. | [PASS] Verified |
-| **Voice Response Latency (NFR-01)** | Measured p50: 1,420 ms; p95: 2,150 ms across 20 turns (100% $\le 5.0\text{ s}$). | p95 $\le 5,000\text{ ms}$ for $\ge 95\%$ turns. | [PASS] Verified |
-| **Cross-Browser Verification** | Chrome and Edge verified; Firefox and Safari functional with audio/speech caveats. | Modern desktop browser support. | [PARTIAL] Documented |
+| **Accessibility (PN-5 / NFR-14)** | 14 test files assert `toHaveNoViolations` (12 screens plus Navbar and ThemeSwitcher); 45 contrast checks pass. AdminDashboard and ResumeMatch have no axe check. | WCAG 2.1 AA (automated scan plus manual keyboard traversal). | [PARTIAL] NFR-14 Partial |
+| **Voice Response Latency (NFR-01)** | 21 live turns after FX-6: p50 2,968 ms, p95 3,546 ms, 21/21 within 5 s (`docs/testing/performance.md` §2.4). | Response within 5 s for $\ge 95\%$ of turns. | [PASS] Met on this sample |
+| **Feedback Time in Production (NFR-03)** | 10/24 sessions (41.7%) within 15 s; p50 17.2 s, p95 69.1 s (`docs/testing/performance.md` §2.3). | Feedback within 15 s for $\ge 95\%$ of sessions. | [FAIL] Not met |
+| **Question Relevance / Feedback Quality (NFR-18 / NFR-19)** | 97.5% (39/40) relevant; 95.0% (38/40) specific and actionable (`docs/quality-review.md`). | $\ge 80\%$ each. | [PASS] Met |
+| **Cross-Browser Verification (NFR-15)** | `docs/testing/gui.md` lists manual checks in Chrome, Firefox, Edge and Safari; CI runs Playwright in Chromium only. | Current and previous Chrome, Firefox, Edge, Safari. | [PARTIAL] NFR-15 Partial |
 
 ---
 
@@ -61,149 +64,136 @@ Testing combined automated static typechecking, frontend component tests, route 
 
 To ensure scientific rigor, this report explicitly differentiates between verified historical GitHub Actions continuous integration records, current local execution benchmarks, offline fixture evaluations, and manual platform inspections.
 
-### Verified CI Environment (GitHub Actions Run CI #396)
+### CI Environment (as defined in `.github/workflows/ci.yml`)
 - **Host System:** Linux GitHub-hosted runner (`ubuntu-latest`).
-- **Runtimes:** Bun `v1.4.4` (pinned in `.bun-version`), Node.js `24.x`.
-- **Database Service:** PostgreSQL 16 Alpine container (`postgres:16-alpine`) initialized on `localhost:5432` (`interview_test` and `interview_e2e`).
-- **Browser Service:** Headless Chromium driven by `@playwright/test` v1.65.1.
-- **Mock AI Service:** Ephemeral fake Gemini server (`apps/web/e2e/fake-gemini.ts`) listening on port 4100 via `GOOGLE_GEMINI_BASE_URL`.
-- **Trigger:** Automatic push trigger following merge of PR #320 into `main`.
-- **Execution Date:** November 22, 2026.
+- **Database Service:** PostgreSQL 16 Alpine container (`postgres:16-alpine`) on `localhost:5432`; the `check` job sets `TEST_DATABASE_URL` so the database-backed tests run.
+- **Browser Service:** Headless Chromium driven by `@playwright/test` (`npx playwright test --project=chromium`).
+- **Mock AI Service:** Fake Gemini server (`apps/web/e2e/fake-gemini.ts`) on port 4100, reached through `GOOGLE_GEMINI_BASE_URL`.
+- **Trigger:** Every pull request and every push to `main`.
 
-### Local Execution Environment
-- **Host System:** Windows 11 Desktop (PowerShell 5.1).
-- **Runtimes:** Bun `v1.4.4`, Node.js `24.x`, TypeScript `6.0.3`.
-- **Local Network Note:** Standard Windows sandboxed shells restrict unprivileged TCP loopback connections (`connect EACCES 127.0.0.1`). Supertest and Vite test executions require appropriate socket permissions.
+### Local Execution Environment (run for this revision)
+- **Host System:** Linux.
+- **Commands:** `npx vitest run src/ --maxWorkers=2` in `apps/api` and `npx vitest run --maxWorkers=2` in `apps/web` (Vitest v5.0.2).
+- **Database:** none, so the database-backed tests skip (section 5).
 
 ---
 
 ## 3. Automated Test Summary (Vitest & Playwright)
 
-### 3.1 Verified Continuous Integration Test Numbers (CI #396)
+### 3.1 Vitest Run on Commit `c40d80a`
 
-In CI Run #396 on commit `aceff94`, Vitest and Playwright executed with complete test isolation:
+Run on December 3, 2026 with `npx vitest run src/ --maxWorkers=2` (`apps/api`) and `npx vitest run --maxWorkers=2` (`apps/web`):
 
-| Package / Suite | Runner | Test Files | Total Tests | Passing | Failing | Skipped | Step Duration |
-|---|---|---:|---:|---:|---:|---:|---:|
-| `@interview/api` | Vitest v5.0.2 (Node) | 32 | 553 | 553 | 0 | 0 | 8.64 s |
-| `@interview/web` | Vitest v5.0.2 (jsdom) | 36 | 538 | 538 | 0 | 0 | 22.71 s |
-| **Subtotal Vitest Suite** | **Vitest v5.0.2** | **68** | **1,091** | **1,091** | **0** | **0** | **23.00 s** |
-| `apps/web/e2e` | Playwright v1.65.1 (Chromium) | 1 | 1 | 1 | 0 | 0 | 16.70 s |
-| **Combined Total Automated** | **Monorepo Automated Suite** | **69** | **1,092** | **1,092** | **0** | **0** | — |
+| Package | Runner | Test Files | Total Tests | Passed | Failed | Skipped |
+|---|---|---:|---:|---:|---:|---:|
+| `@interview/api` | Vitest v5.0.2 (Node) | 41 (37 run, 4 skipped) | 943 | 917 | 0 | 26 |
+| `@interview/web` | Vitest v5.0.2 (jsdom) | 40 | 599 | 599 | 0 | 0 |
+| **Total** | **Vitest v5.0.2** | **81** | **1,542** | **1,516** | **0** | **26** |
 
-*Note: In the CI `check` job, `@interview/api` and `@interview/web` execute concurrently across worker threads, completing in 23 seconds total automated test step duration.*
+The 26 skipped tests are the database-backed tests (section 5); they skip because no `TEST_DATABASE_URL` was set. `@interview/contracts` has no test files of its own; its schemas are tested in `apps/api/src/__tests__/contracts.test.ts`.
 
-### 3.2 Independently Executed Local Test Suite Results
+### 3.2 Other Test Suites (not counted above)
 
-When executed locally on the Windows workstation (`bun --cwd apps/api test` and `bun --cwd apps/web test`), results were recorded as follows:
-
-| Package | Test Files Evaluated | Tests Passing | Tests Skipped | Tests Failing | Execution Context & Notes |
-|---|---:|---:|---:|---:|---|
-| `@interview/api` | 32 (27 passed, 5 skipped) | 535 | 18 | 0 | 5 database integration test files gracefully skipped because `TEST_DATABASE_URL` was not configured locally. |
-| `@interview/web` | 36 passed | 538 | 0 | 0 | All component, hook, and accessibility tests passed. Note: executing all 36 jsdom worker threads concurrently under heavy local CPU load introduces timing jitter on async timeouts; suites pass deterministically when executed with dedicated resources. |
-| **Local Total** | **68 files** | **1,073** | **18** | **0** | **100% pass rate** across all active unit and component tests. |
+- **End-to-end:** 8 Playwright specs in `apps/web/e2e/` (`golden-path`, `admin-access`, `history`, `not-found`, `profile-delete`, `results-download`, `resume-upload`, `theme`). They need a database and a Supabase test account, so they were not run for this report; `docs/testing/gui.md` records their results.
+- **Mutation testing (TS-5):** StrykerJS on four API services; `docs/testing/mutation.md` reports the overall mutation score rising from 58.54% to 87.08% after `mutation-testing.test.ts` was added.
+- **Coverage (TS-1):** Vitest V8 coverage for both packages, recorded in `docs/testing/coverage.md`.
 
 ### 3.3 Representative Automated Test File Breakdown
 
-The following table details a representative subset of verified test suites across the monorepo:
+The following table details a representative subset of test files. *How the counts were taken:* "declarations" is `grep -oE '(^|[^.[:alnum:]_$])(it|test)(\.[[:alpha:]]+)?\(' <file> | wc -l`, which counts `it(`, `test(`, `it.each(` and `test.each(` (the only modifiers used in these files). "Executed" is the per-file count from the Vitest JSON reporter on `c40d80a`. They differ only where a file uses `it.each`/`test.each`, which expands one declaration into several tests.
 
-| Test File Location | Suite Objective / Feature Area | Tests Passed | Target Requirements |
-|---|---|---:|---|
-| `apps/api/src/__tests__/bench-pricing.test.ts` | Benchmark pricing resolution, cache hashing, and spread math | 91 | S-7, NFR-16, NFR-19 |
-| `apps/api/src/__tests__/evaluator.test.ts` | Rubric scoring, answer pairing, timeouts, concise answer rules | 71 | S-4, S-7, FR-20, FR-21 |
-| `apps/api/src/__tests__/session.test.ts` | Session lifecycle, turn persistence, question routing, 404 security | 48 | FR-06, FR-07, FR-18, FR-27 |
-| `apps/web/src/styles.contrast.test.ts` | WCAG AA color contrast across Swiss, Haute, and Graphite palettes | 45 | NFR-14, PN-5 |
-| `apps/api/src/__tests__/insights.test.ts` | Weakness identification, action plan roadmaps, resource curation | 41 | Post-interview Insights, NFR-03 |
-| `apps/web/src/screens/login/Login.test.tsx` | Sign-in, sign-up, validation, error handling, axe audit | 37 | FR-01, FR-02, NFR-14 |
-| `apps/api/src/__tests__/briefing.test.ts` | Role instructions, seniority adjustments, anti-repetition injection | 33 | FR-15, FR-16, FR-17 |
-| `apps/web/src/screens/results/ResultsScreen.test.tsx`| Radar chart, category scorecards, transcript rendering, axe audit | 33 | FR-21, FR-22, FR-26, NFR-14 |
-| `apps/web/src/screens/history/HistoryPage.test.tsx` | Historical session listing, performance graph, delete dialog, axe audit | 32 | FR-25, FR-28, NFR-14 |
-| `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | Dual voice adapters, countdown timer, media controls, axe audit | 31 | FR-12, FR-14, FR-18, NFR-14 |
-| `apps/web/src/lib/geminiLiveAdapter.test.ts` | WebSocket protocol, 16 kHz PCM streaming, barge-in, 3 reconnects | 29 | FR-12, FR-14, NFR-01, NFR-05 |
-| `apps/api/src/__tests__/resume-match.test.ts` | Resume keyword match scoring, gap analysis, suggestions | 29 | FR-34 |
-| `apps/web/src/screens/dashboard/achievements.test.ts`| Milestone unlocking (First Interview, 5 Completed, Streak) | 29 | Candidate Dashboard |
-| `apps/api/src/__tests__/feedback.test.ts` | Asynchronous worker evaluation, retry policies, feedback retrieval | 26 | FR-20, FR-21, FR-22, FR-23 |
-| `apps/web/src/screens/profile/Profile.test.tsx` | User profile updates, danger zone account deletion modal, axe audit | 25 | Candidate Profile, DR-06, NFR-14 |
-| `apps/web/src/screens/results/resultsSummary.test.ts`| Markdown summary generation, blob download helper | 23 | FR-22, FR-26 |
-| `apps/api/src/__tests__/resume.test.ts` | PDF parsing, Gemini AI extraction, heuristic parser fallback | 20 | FR-08, FR-09 |
-| `apps/api/src/__tests__/admin.test.ts` | Owner dashboard metrics, unconfirmed admin rejection, 404 security | 18 | FR-32 |
-| `apps/api/src/__tests__/auth.test.ts` | JWT bearer token middleware, unauthenticated 401 handling | 17 | FR-01, FR-02, FR-03 |
-| `apps/api/src/__tests__/resume-match-api.test.ts` | Resume match endpoints, fallback to keyword scorer on AI timeout | 17 | FR-34 |
-| `apps/web/src/lib/audio.test.ts` | Web Audio capture, PlaybackQueue buffer scheduling | 16 | FR-12, FR-14 |
-| `apps/api/src/__tests__/voice-token.test.ts` | Single-use ephemeral token minting, field mask enforcement | 13 | NFR-09 |
-| `apps/web/src/screens/new-interview/NewInterview.test.tsx` | Interview configuration form, mode toggling, axe audit | 13 | FR-06, FR-07, FR-30, NFR-14 |
-| `apps/web/src/screens/guide/GuidePage.test.tsx` | Preparation guidelines, interactive roadmap checkboxes, axe audit | 12 | Candidate Guide, NFR-14 |
-| `apps/web/src/screens/new-interview/MicCheck.test.tsx`| Pre-flight audio input enumeration, level meter animation | 10 | NFR-13, FR-12 |
-| `apps/web/src/components/Navbar.test.tsx` | Responsive desktop and mobile navigation menus, axe audit | 10 | Navigation, NFR-14 |
-| `apps/web/src/screens/interview-room/VoiceOrb.test.tsx` | Orb animation states, reduced motion preferences | 9 | FR-12, NFR-14 |
-| `apps/web/src/lib/__tests__/transcriptAccumulator.test.ts` | Live speech fragment concatenation without word loss | 9 | FR-12, FR-24 |
-| `apps/api/src/__tests__/latency-script.test.ts` | Nearest-rank percentile computation (p50, p90, p95) | 9 | NFR-01 |
-| `apps/api/src/__tests__/job-queue.test.ts` | Transactional job claim with SKIP LOCKED (requires DB) | 9 | Background Worker, FR-22 |
-| `apps/api/src/__tests__/session-deletion.integration.test.ts`| Cascading session and turn deletion (requires DB) | 4 | FR-28 (RH-9) |
-| `apps/api/src/__tests__/account-deletion.integration.test.ts`| Cascading user account purge (requires DB) | 3 | DR-06 (Privacy Compliance) |
-| `apps/web/src/context/themeScript.test.tsx`| Pre-paint theme persistence script synchronization | 4 | NFR-14 |
-| `apps/web/src/context/ThemeContext.test.tsx` | Dynamic switching across Swiss, Haute, and Graphite | 3 | NFR-14 |
-| `apps/web/src/components/ThemeSwitcher.test.tsx` | Radio group theme selector accessibility audit | 2 | NFR-14 |
-| `apps/api/src/__tests__/retention.integration.test.ts`| Data retention automated purge job (requires DB) | 1 | FR-29, DR-06 |
-| `apps/api/src/__tests__/me-export.integration.test.ts` | Candidate data export transaction (requires DB) | 1 | DR-06 |
+| Test File Location | Suite Objective / Feature Area | `it`/`test` declarations (grep) | Tests executed (Vitest run) | Target Requirements |
+|---|---|---:|---:|---|
+| `apps/api/src/__tests__/bench-pricing.test.ts` | Benchmark pricing resolution, cache hashing, and spread math | 91 | 91 | S-7, NFR-16, NFR-19 |
+| `apps/api/src/__tests__/evaluator.test.ts` | Rubric scoring, answer pairing, timeouts, concise answer rules | 70 | 72 | S-4, S-7, FR-20, FR-21 |
+| `apps/api/src/__tests__/session.test.ts` | Session lifecycle, turn persistence, question routing, 404 security | 50 | 50 | FR-06, FR-07, FR-18, FR-27 |
+| `apps/web/src/styles.contrast.test.ts` | WCAG AA color contrast across Swiss, Haute, and Graphite palettes | 1 | 45 | NFR-14, PN-5 |
+| `apps/api/src/__tests__/insights.test.ts` | Weakness identification, action plan roadmaps, resource curation | 36 | 36 | Improvement guide (insights) |
+| `apps/web/src/screens/login/Login.test.tsx` | Sign-in, sign-up, validation, error handling, axe audit | 40 | 40 | FR-01, FR-02, NFR-14 |
+| `apps/api/src/__tests__/briefing.test.ts` | Role instructions, seniority adjustments, anti-repetition injection | 36 | 46 | FR-15, FR-16, FR-17 |
+| `apps/web/src/screens/results/ResultsScreen.test.tsx` | Radar chart, category scorecards, transcript rendering, axe audit | 39 | 39 | FR-21, FR-22, FR-26, NFR-14 |
+| `apps/web/src/screens/history/HistoryPage.test.tsx` | Historical session listing, performance graph, delete dialog, axe audit | 33 | 33 | FR-25, FR-28, NFR-14 |
+| `apps/web/src/screens/interview-room/InterviewRoom.test.tsx` | Dual voice adapters, countdown timer, media controls, axe audit | 34 | 37 | FR-12, FR-14, FR-18, NFR-14 |
+| `apps/web/src/lib/geminiLiveAdapter.test.ts` | WebSocket protocol, 16 kHz PCM streaming, barge-in, 3 reconnects | 35 | 35 | FR-12, FR-14, NFR-01, NFR-05 |
+| `apps/api/src/__tests__/resume-match.test.ts` | Resume keyword match scoring, gap analysis, suggestions | 29 | 29 | FR-34 |
+| `apps/web/src/screens/dashboard/achievements.test.ts` | Milestone unlocking (First Interview, 5 Completed, Streak) | 29 | 29 | Candidate Dashboard |
+| `apps/api/src/__tests__/feedback.test.ts` | Asynchronous worker evaluation, retry policies, feedback retrieval | 46 | 53 | FR-20, FR-21, FR-22, FR-23 |
+| `apps/web/src/screens/profile/Profile.test.tsx` | User profile updates, danger zone account deletion modal, axe audit | 31 | 31 | Candidate Profile, DR-06, NFR-14 |
+| `apps/web/src/screens/results/resultsSummary.test.ts` | Markdown summary generation, blob download helper | 23 | 23 | FR-22, FR-26 |
+| `apps/api/src/__tests__/resume.test.ts` | PDF parsing, Gemini AI extraction, heuristic parser fallback | 24 | 24 | FR-08, FR-09 |
+| `apps/api/src/__tests__/admin.test.ts` | Owner dashboard metrics, unconfirmed admin rejection, 404 security | 18 | 18 | FR-32 |
+| `apps/api/src/__tests__/auth.test.ts` | JWT bearer token middleware, unauthenticated 401 handling | 22 | 22 | FR-01, FR-02, FR-03 |
+| `apps/api/src/__tests__/resume-match-api.test.ts` | Resume match endpoints, fallback to keyword scorer on AI timeout | 18 | 18 | FR-34 |
+| `apps/web/src/lib/audio.test.ts` | Web Audio capture, PlaybackQueue buffer scheduling | 16 | 16 | FR-12, FR-14 |
+| `apps/api/src/__tests__/voice-token.test.ts` | Single-use ephemeral token minting, field mask enforcement | 18 | 18 | NFR-09, NFR-11 |
+| `apps/web/src/screens/new-interview/NewInterview.test.tsx` | Interview configuration form, mode toggling, axe audit | 14 | 14 | FR-06, FR-07, FR-30, NFR-14 |
+| `apps/web/src/screens/guide/GuidePage.test.tsx` | Preparation guidelines, interactive roadmap checkboxes, axe audit | 14 | 14 | Candidate Guide, NFR-14 |
+| `apps/web/src/screens/new-interview/MicCheck.test.tsx` | Pre-flight audio input enumeration, level meter animation | 10 | 10 | NFR-13, FR-12 |
+| `apps/web/src/components/Navbar.test.tsx` | Responsive desktop and mobile navigation menus, axe audit | 10 | 10 | Navigation, NFR-14 |
+| `apps/web/src/screens/interview-room/VoiceOrb.test.tsx` | Orb animation states, reduced motion preferences | 7 | 9 | FR-12, NFR-14 |
+| `apps/web/src/lib/__tests__/transcriptAccumulator.test.ts` | Live speech fragment concatenation without word loss | 9 | 9 | FR-12, FR-24 |
+| `apps/api/src/__tests__/latency-script.test.ts` | Nearest-rank percentile computation (p50, p90, p95) | 9 | 9 | NFR-01 |
+| `apps/api/src/__tests__/job-queue.test.ts` | Transactional job claim with SKIP LOCKED (requires DB) | 25 | 25 (15 skipped: need `TEST_DATABASE_URL`) | Background Worker, FR-22 |
+| `apps/api/src/__tests__/session-deletion.integration.test.ts` | Cascading session and turn deletion (requires DB) | 4 | 4 (4 skipped: need `TEST_DATABASE_URL`) | FR-28 (RH-9) |
+| `apps/api/src/__tests__/account-deletion.integration.test.ts` | Cascading user account purge (requires DB) | 3 | 3 (3 skipped: need `TEST_DATABASE_URL`) | DR-06 (Privacy Compliance) |
+| `apps/web/src/context/themeScript.test.tsx` | Pre-paint theme persistence script synchronization | 1 | 4 | NFR-14 |
+| `apps/web/src/context/ThemeContext.test.tsx` | Dynamic switching across Swiss, Haute, and Graphite | 6 | 6 | NFR-14 |
+| `apps/web/src/components/ThemeSwitcher.test.tsx` | Radio group theme selector accessibility audit | 2 | 2 | NFR-14 |
+| `apps/api/src/__tests__/retention.integration.test.ts` | Data retention automated purge job (requires DB) | 3 | 3 (3 skipped: need `TEST_DATABASE_URL`) | FR-29, NFR-11 |
+| `apps/api/src/__tests__/me-export.integration.test.ts` | Candidate data export transaction (requires DB) | 1 | 1 (1 skipped: need `TEST_DATABASE_URL`) | DR-06 |
 
 ---
 
 ## 4. Continuous Integration (CI) Execution Results
 
-Continuous integration executed via `.github/workflows/ci.yml` in **Workflow Run CI #396** on commit `aceff94`.
+Continuous integration is defined in `.github/workflows/ci.yml`. This section describes what each job runs; run results and durations live in the GitHub Actions history, not in the repository, so none are quoted here.
 
 ```
 ========================================================================================
-GITHUB ACTIONS PIPELINE: CI #396 (Commit: aceff94) - TOTAL DURATION: 1m 02s
+GITHUB ACTIONS PIPELINE (.github/workflows/ci.yml)
 ========================================================================================
 
-  [Job 1: check] (59s) ───► Containers (13s) ─► Install/Prisma (3s) ─► Typecheck (7s)
-                            ─► Migrations (1s) ─► Vitest Tests (23s) ─► Web Build (6s)
+  [Job 1: check]  ───► Postgres 16 service ─► Install/Prisma ─► Typecheck
+                       ─► Migrations ─► Vitest Tests ─► Web Build
 
-  [Job 2: docker] (57s) ──► Docker Build (interview-api) ─► Boot & Probe /health (Passed)
+  [Job 2: docker] ───► Docker Build (interview-api) ─► Boot & Probe /health
 
-  [Job 3: e2e]    (58s) ──► Ephemeral DB ─► fake-gemini (:4100) ─► Playwright Chromium (17s)
+  [Job 3: e2e]    ───► Throwaway DB ─► fake-gemini (:4100) ─► Playwright (Chromium)
 ========================================================================================
 ```
 
 ### Detailed Breakdown of CI Workflow Jobs
 
-1. **Job `check` (Duration: 59 seconds) — PASSED:**
-   - **Initialize Containers (13s):** Provisioned `postgres:16-alpine` on port 5432 with health check validation (`pg_isready -U postgres`).
-   - **Install Dependencies & Generate Prisma Client (3s):** Ran `bun install --frozen-lockfile` (which triggers `prisma generate` in `postinstall`).
-   - **Static Typecheck (7s):** Ran `bun run typecheck`. Validated TypeScript types across `@interview/contracts`, `@interview/api`, and `@interview/web`. Zero type errors.
-   - **Apply Migrations to Test Database (1s):** Ran `bun run --filter @interview/api db:migrate` against `postgresql://postgres:postgres@localhost:5432/interview_test`. Applied all migration files cleanly.
-   - **Automated Tests (23s):** Ran `bun run test`. Executed 68 test files containing 1,091 Vitest tests. Zero failures, zero skipped tests.
-   - **Build Web Client (6s):** Ran `bun run --filter @interview/web build`. Produced production Vite distribution bundle (`dist/`) without bundling errors.
+1. **Job `check`:**
+   - **Services:** `postgres:16-alpine` on port 5432; `TEST_DATABASE_URL` points at `interview_test`.
+   - **Install Dependencies & Generate Prisma Client:** `bun install --frozen-lockfile` (which runs `prisma generate` in `postinstall`).
+   - **Static Typecheck:** `bun run typecheck` across `@interview/contracts`, `@interview/api`, and `@interview/web`.
+   - **Apply Migrations to Test Database:** `bun run --filter @interview/api db:migrate`.
+   - **Automated Tests:** the Vitest suites, including the database-backed tests (section 5).
+   - **Build Web Client:** `bun run --filter @interview/web build`.
 
-2. **Job `docker` (Duration: 57 seconds) — PASSED:**
-   - Built standalone production container `interview-api` via `docker build -t interview-api .`.
-   - Booted container with mock environment variables. Verified HTTP `GET /health` returned status 200 within 30 seconds.
-   - Confirmed Prisma client engine booted and correctly failed with `"Can't reach database server"` on dummy URL, confirming native binary engine loaded properly.
+2. **Job `docker`:**
+   - Builds the production image with `docker build -t interview-api .`, boots it and probes `GET /health`.
 
-3. **Job `e2e` (Duration: 58 seconds) — PASSED:**
-   - Initialized throwaway PostgreSQL database `interview_e2e`. Applied database migrations.
-   - Installed Playwright Chromium via `npx playwright install --with-deps chromium`.
-   - Executed Playwright golden path: `npx playwright test`. Completed in 16.7 seconds with zero failures.
-   - Failure trace upload step skipped because execution succeeded.
+3. **Job `e2e`:**
+   - Applies migrations to a throwaway database, installs Chromium (`npx playwright install --with-deps chromium`) and runs `npx playwright test --project=chromium` against `fake-gemini.ts`.
 
 ---
 
 ## 5. Database Integration Test Results
 
-Database integration tests verify transactional operations and asynchronous job processing against a real PostgreSQL engine. In CI Run #396, all 18 database-dependent integration tests executed against the containerized PostgreSQL 16 service and passed:
+Database integration tests verify transactional operations and asynchronous job processing against a real PostgreSQL engine. They run only when `TEST_DATABASE_URL` is set, which CI's `check` job does. In the local run on `c40d80a` no database was configured, so all 26 skipped:
 
-| Test Suite Location | Target Capability | Tests | CI Result | Local Result | Verification Details |
-|---|---|---:|:---:|:---:|---|
-| `apps/api/src/__tests__/job-queue.test.ts` | Asynchronous Job Worker | 9 | Passed | Skipped | Verified `FOR UPDATE SKIP LOCKED` concurrent claiming, worker retry backoff on 429/5xx, and terminal failure after 3 attempts. |
-| `apps/api/src/__tests__/account-deletion.integration.test.ts`| Candidate Account Deletion Cascade (DR-06) | 3 | Passed | Skipped | Proved that deleting a candidate user account executes an atomic `$transaction` deleting all associated sessions, turns, feedback, and resumes. |
-| `apps/api/src/__tests__/session-deletion.integration.test.ts`| Session Deletion Cascade (FR-28 / Issue RH-9) | 4 | Passed | Skipped | Proved that deleting an individual interview session removes all child turns and feedback rows without leaving orphan data. |
-| `apps/api/src/__tests__/me-export.integration.test.ts` | Data Archive Export (DR-06) | 1 | Passed | Skipped | Verified full compilation of user profile, resume records, and session history into an exportable payload. |
-| `apps/api/src/__tests__/retention.integration.test.ts` | Automated Data Retention Purge (FR-29 / DR-06) | 1 | Passed | Skipped | Verified background job identifying and purging expired records past 30 days unless marked `keepForever`. |
-| **Total Database Integration** | **Transactional Database Operations** | **18** | **18/18** | **0/18** | **100% passed in CI.** *(Included in the 553 API total).* |
+| Test Suite Location | Target Capability | DB-backed Tests | Local Result (`c40d80a`) | What the Tests Check |
+|---|---|---:|:---:|---|
+| `apps/api/src/__tests__/job-queue.test.ts` | Asynchronous Job Worker | 15 (of 25; the other 10 run without a database) | Skipped | `FOR UPDATE SKIP LOCKED` claiming, retry backoff and terminal failure. |
+| `apps/api/src/__tests__/account-deletion.integration.test.ts` | Candidate Account Deletion Cascade (DR-06) | 3 | Skipped | Deleting an account removes its sessions, turns, feedback and resumes in one transaction. |
+| `apps/api/src/__tests__/session-deletion.integration.test.ts` | Session Deletion Cascade (FR-28 / RH-9) | 4 | Skipped | Deleting a session removes its turns and feedback without orphans. |
+| `apps/api/src/__tests__/me-export.integration.test.ts` | Data Export (DR-06) | 1 | Skipped | Profile, resumes and session history are compiled into the export. |
+| `apps/api/src/__tests__/retention.integration.test.ts` | Retention Purge (NFR-11 / FR-29) | 3 | Skipped | Old un-kept sessions are purged; kept sessions survive. |
+| **Total** | **Transactional Database Operations** | **26** | **26 skipped** | *(Included in the 943 API tests.)* |
 
-*Note on Local vs. CI Execution: In local developer environments lacking a configured `TEST_DATABASE_URL`, these 18 tests skip gracefully via `describe.skipIf(!TEST_DATABASE_URL)` to prevent accidental execution against production databases. In CI, the test database is provisioned automatically.*
+*Note: the skip keeps these tests from ever touching a shared database. Their CI results are in the GitHub Actions history and are not repeated here.*
 
 ---
 
@@ -211,13 +201,10 @@ Database integration tests verify transactional operations and asynchronous job 
 
 - **Deliverable Reference:** P-14 (#200, PR #318, commit `e000399`)
 - **Architecture Reference:** `docs/adr/0016-e2e-fake-gemini.md`
-- **Test File:** `apps/web/e2e/golden-path.e2e.ts:11:1`
+- **Test File:** `apps/web/e2e/golden-path.e2e.ts` (one of the 8 specs in `apps/web/e2e/`)
 - **Test Specification Name:** `a candidate can practise a typed interview and get feedback`
-- **Execution Engine:** Playwright v1.65.1 (Desktop Chromium, 1 Worker)
-- **CI Step Duration:** 17 seconds
-- **Playwright Suite Duration:** 16.7 seconds
-- **Individual Scenario Duration:** 14.9 seconds
-- **Result:** **PASSED (1/1 tests passing, 0 failures, 0 retries)**
+- **Execution Engine:** Playwright (Desktop Chromium in CI, 1 worker)
+- **Result:** not run for this report (it needs a database and a Supabase test account). CI runs it on every pull request; `docs/testing/gui.md` records the local Chromium result for all 8 specs.
 
 ### Scenario Execution Flow
 
@@ -357,6 +344,9 @@ A granular inspection of the raw empirical data table in `docs/evaluation-benchm
 | **Improvement Guide Page** | `apps/web/src/screens/guide/GuidePage.test.tsx` | [PASS] No Violations | 0 |
 | **Navbar (Desktop & Mobile)**| `apps/web/src/components/Navbar.test.tsx` | [PASS] No Violations | 0 |
 | **Theme Switcher** | `apps/web/src/components/ThemeSwitcher.test.tsx` | [PASS] No Violations | 0 |
+| **Not Found Screen** | `apps/web/src/screens/not-found/NotFound.test.tsx` | [PASS] No Violations | 0 |
+
+These 14 files are every web test file containing `toHaveNoViolations` (`grep -rl toHaveNoViolations apps/web/src`), and all passed in the run on `c40d80a`. `AdminDashboard.test.tsx` and `ResumeMatch.test.tsx` have no axe assertion, which is one reason NFR-14 is **Partial** in the requirements matrix.
 
 ### Accessibility Remediation Highlights
 1. **SVG Performance Trend Chart (`PerformanceGraph.tsx`):**
@@ -371,18 +361,18 @@ A granular inspection of the raw empirical data table in `docs/evaluation-benchm
 ## 10. Manual Voice & Cross-Browser Verification Results
 
 ### 10.1 Spoken Response Latency (NFR-01 / VI-7)
-Spoken conversational response latency was measured via `apps/api/scripts/latency.ts` tracking elapsed time from candidate speech completion to the arrival of the first audio chunk over Gemini Live (`gemini-3.8-live`):
+Spoken response latency is the time from the end of the candidate's speech to the first interviewer audio over Gemini Live (`gemini-3.8-live`). The figures below are copied from `docs/testing/performance.md` §2.4 (TS-9). They cover the 21 live turns recorded on December 3, 2026 after FX-6 (#370) fixed the timer. Earlier figures (p50 1.42 s, p95 2.15 s) came from the old timer and are superseded.
 
-| Latency Metric | Measured Value | Requirement Ceiling (NFR-01) | Status |
+| Latency Metric | Measured Value | Requirement (NFR-01) | Status |
 |---|:---:|:---:|:---:|
-| **Sample Size** | 20 voice turns across live sessions | $\ge 20\text{ turns}$ | [PASS] |
-| **Minimum Response Time** | 820 ms | — | Informational |
-| **Median (p50) Latency** | 1,420 ms (1.42 s) | — | [PASS] Responsive |
-| **Mean (Average) Latency** | 1,510 ms (1.51 s) | — | [PASS] |
-| **p90 Latency** | 1,980 ms (1.98 s) | — | [PASS] |
-| **p95 Latency** | **2,150 ms (2.15 s)** | **$\le 5,000\text{ ms}$ (5.0 s)** | **[PASS] Threshold Met** |
-| **Maximum Response Time** | 2,410 ms (2.41 s) | — | [PASS] |
-| **Turns Meeting $\le 5.0\text{ s}$ Target**| **20 / 20 (100.0%)** | **$\ge 95.0\%$** | **[PASS] Compliant** |
+| **Sample Size** | 21 live voice turns | SRS measure: 20 recorded sessions | Sample is turns, not sessions |
+| **Minimum Response Time** | 237 ms | — | Informational |
+| **Median (p50) Latency** | 2,968 ms | — | Informational |
+| **Mean Latency** | 2,625 ms | — | Informational |
+| **p90 Latency** | 3,501 ms | — | Informational |
+| **p95 Latency** | **3,546 ms** | **within 5 s for $\ge 95\%$ of turns** | **[PASS]** |
+| **Maximum Response Time** | 3,559 ms | — | Informational |
+| **Turns Within 5.0 s** | **21 / 21 (100.0%)** | **$\ge 95.0\%$** | **[PASS] Met on this sample** |
 
 ### 10.2 Structured Voice Feature Verification Matrix
 
@@ -394,7 +384,7 @@ Spoken conversational response latency was measured via `apps/api/scripts/latenc
 | **Web Speech Fallback Transition**| `InterviewRoom.test.tsx` | [PASS] Verified | Switches to browser TTS/STT upon token or network drop. |
 | **Typed Interview Mode** | `golden-path.e2e.ts` | [PASS] Verified | Fully functional without microphone hardware. |
 | **Candidate Interruption / Barge-in**| `geminiLiveAdapter.test.ts`| [PARTIAL] Functional | AI halts playback on speech; formal 50-event stopwatch log is unrecorded. |
-| **Silence Encouragement Prompts** | `useInterview.ts` | [PASS] Verified | Triggers brief encouragement prompt after 9s of silence. |
+| **Silence Encouragement Prompts** | `InterviewRoom.test.tsx` | [PASS] Verified | Triggers brief encouragement prompt after 9s of silence. |
 | **Network Disconnect & Reconnect**| `geminiLiveAdapter.test.ts`| [PARTIAL] Functional | Reconnects via session handle; formal 10-session fault-injection log unrecorded. |
 | **Sequential Transcript Capture** | `transcriptAccumulator.test.ts`| [PASS] Verified | Real-time transcript accumulation without dropped turns. |
 | **Post-Interview Feedback** | `evaluator.test.ts` | [PASS] Verified | Asynchronous evaluation produces complete scorecard. |
@@ -414,69 +404,69 @@ Spoken conversational response latency was measured via `apps/api/scripts/latenc
 
 The following matrix assesses overall compliance against the System Requirements Specification (`docs/requirements.md`):
 
-| Requirement Identifier | Requirement Specification Name | Automated Test Evidence | Manual / Benchmark Evidence | Final Status |
-|---|---|---|---|:---:|
-| **FR-01** | Candidate Account Creation (Email + Password) | `auth.test.ts`, `Login.test.tsx` | Verified in Playwright E2E | **ACCEPTED** |
-| **FR-02** | Google OAuth Account Creation & Sign In | `auth.test.ts`, `Login.test.tsx` | Verified UI OAuth redirection | **ACCEPTED** |
-| **FR-03** | Candidate Sign Out & Active Session Invalidation | `auth.test.ts`, `Navbar.test.tsx` | Verified in component test | **ACCEPTED** |
-| **FR-04** | Password Reset via Email Code/Link | `ResetPassword.test.tsx` | Verified form validation & reset flow | **ACCEPTED** |
-| **FR-05** | End Session on Browser Close (Session Persistence) | `auth.test.ts` | Verified cookie/token persistence rules | **ACCEPTED** |
-| **FR-06** | Role Selection List (SWE, Frontend, Backend, Data, etc.)| `session.test.ts`, `NewInterview.test.tsx` | Verified in Playwright E2E | **ACCEPTED** |
-| **FR-07** | Interview Focus Selection within Chosen Role | `session.test.ts`, `NewInterview.test.tsx` | Verified in Playwright E2E | **ACCEPTED** |
-| **FR-08** | Resume File Upload (PDF Text Extraction) | `resume.test.ts`, `candidate-profile.test.ts` | Verified in Playwright E2E | **ACCEPTED** |
-| **FR-09** | Ask Question Referencing Uploaded Resume Content | `briefing.test.ts`, `interviewer.test.ts` | Verified prompt context injection | **ACCEPTED** |
-| **FR-10** | Candidate GitHub Username Context Retrieval | `briefing.test.ts` | Context prompt integration | **ACCEPTED** |
-| **FR-11** | Custom Profile Text / Job Description Context (PK-9) | `briefing.test.ts`, `Profile.test.tsx` | Context prompt injection | **ACCEPTED** |
-| **FR-12** | Spoken Interview Without Typing (Dual Adapter) | `geminiLiveAdapter.test.ts`, `InterviewRoom.test.tsx` | VI-7 latency benchmark (p95: 2.15s) | **ACCEPTED** |
-| **FR-13** | Dynamic Follow-up Question Based on Preceding Answer | `interviewer.test.ts`, `briefing.test.ts` | Turn progression logic | **ACCEPTED** |
-| **FR-14** | Interruption Handling (Candidate Barge-in) | `geminiLiveAdapter.test.ts`, `audio.test.ts` | Live audio interruption verified | **ACCEPTED** |
-| **FR-15** | Anti-Repetition within Same Session | `briefing.test.ts`, `interviewer.test.ts` | Session question history tracking | **ACCEPTED** |
-| **FR-16** | Anti-Repetition Across Last 3 Sessions for Same Role | `briefing.test.ts` | Cross-session history injection | **ACCEPTED** |
-| **FR-17** | Interviewer Persona Matching Role and Focus | `briefing.test.ts` | Role briefing prompt configuration | **ACCEPTED** |
-| **FR-18** | Early Exit from Interview Session | `session.test.ts`, `InterviewRoom.test.tsx` | Verified in Playwright E2E | **ACCEPTED** |
-| **FR-19** | Record Early-End Reason | `session.test.ts`, `InterviewRoom.test.tsx` | Accessible confirmation modal | **ACCEPTED** |
-| **FR-20** | Evaluation Against Role-Specific Rubric | `evaluator.test.ts`, `feedback.test.ts` | S-4 accuracy (90%), S-7 consistency | **ACCEPTED** |
-| **FR-21** | Structured Feedback with Strengths & Improvements | `evaluator.test.ts`, `ResultsScreen.test.tsx` | S-4 accuracy (90%), S-7 consistency | **ACCEPTED** |
-| **FR-22** | Display Generated Feedback to Candidate | `ResultsScreen.test.tsx` | Verified in Playwright E2E | **ACCEPTED** |
-| **FR-23** | Live Feedback Preparation Notice Without Reload | `feedback.test.ts`, `ResultsScreen.test.tsx`| Polling and status banner checks | **ACCEPTED** |
-| **FR-24** | Store Transcript of Each Completed Session | `session.test.ts`, `transcriptAccumulator.test.ts` | Database turn records verified | **ACCEPTED** |
-| **FR-25** | List Candidate's Past Sessions with Outcome | `HistoryPage.test.tsx` | Historical session listing | **ACCEPTED** |
-| **FR-26** | View Past Transcripts and Feedback | `HistoryPage.test.tsx`, `resultsSummary.test.ts`| Past session detail view | **ACCEPTED** |
-| **FR-27** | Restrict Access to Candidate's Own Sessions (404) | `session.test.ts`, `errors.ts` | Verified unowned session yields 404 | **ACCEPTED** |
-| **FR-28** | Delete Own Past Sessions & Data (History Deletion) | `session-deletion.integration.test.ts` | Issue RH-9; database cascade verified | **ACCEPTED** |
-| **FR-29** | Mark Session for Retention Past 30 Days | `retention.integration.test.ts`, `session.test.ts` | `keepForever` flag toggle verified | **ACCEPTED** |
-| **FR-30** | Full Typed Interview Mode (No Microphone Needed) | `golden-path.e2e.ts`, `NewInterview.test.tsx` | Verified in Playwright E2E | **ACCEPTED** |
-| **FR-31** | Add/Edit Roles Without Code Change | Unit test placeholders | Formally deferred post-MVP | **DEFERRED** |
-| **FR-32** | Owner Dashboard Reporting Session Count, Duration, Cost| `admin.test.ts`, `AdminDashboard.test.tsx` | Route & UI assertions | **ACCEPTED** |
-| **FR-33** | Aggregate Cohort Statistics for Placement Cell | None (Dropped from scope) | Formally dropped on Nov 18, 2026 | **DROPPED** |
-| **FR-34** | Resume Match: Compare Resume with Job Description | `resume-match.test.ts`, `resume-match-api.test.ts`| Match score & keyword gap tests | **ACCEPTED** |
-| **DR-06** | Personal-Data Compliance: Account Purge & Export | `account-deletion.integration.test.ts`, `me-export.integration.test.ts` | Full cascade & export verified | **ACCEPTED** |
-| **NFR-01** | Spoken Latency $\le 5.0\text{ s}$ for $\ge 95\%$ Turns | `latency-script.test.ts` | Measured p95 = 2.15s (100% compliant)| **ACCEPTED** |
-| **NFR-02** | Interruption Halts Audio within 500 ms | `geminiLiveAdapter.test.ts` | Functional; 50-event trial unrecorded| **PARTIAL** |
-| **NFR-03** | Feedback Displayed within 15 Seconds | `evaluator-timeout.test.ts` | S-4 p95: 43.8s; S-7 p95: 25.7s | **FAILED** |
-| **NFR-04** | Resume Parsing Completed within 10 Seconds | `resume.test.ts` | Heuristic parser completes in <1s | **ACCEPTED** |
-| **NFR-05** | Network Recovery (10s Drop Reconnect) | `geminiLiveAdapter.test.ts` | Resumption works; 10-session trial unrecorded | **PARTIAL** |
-| **NFR-06** | Concurrent Capacity: 100 Spoken Sessions | None | Deferred due to quota constraints | **DEFERRED** |
-| **NFR-07** | Data at Rest Encrypted via Supabase Postgres | Prisma schema definitions | Managed Supabase encryption at rest | **ACCEPTED** |
-| **NFR-08** | TLS 1.3 for All In-Transit Data | Cloud Run configuration | Google Cloud SSL termination | **ACCEPTED** |
-| **NFR-09** | Gemini API Key Never Exposed to Browser | `voice-token.test.ts` | Single-use ephemeral token minting | **ACCEPTED** |
-| **NFR-10** | Audio Discarded Immediately After Transcription | `voiceAdapter.ts`, `geminiLiveAdapter.ts` | In-memory ephemeral AudioBuffer only | **ACCEPTED** |
-| **NFR-11** | Transcripts & Feedback Encrypted at Rest | Prisma schema definitions | Database column encryption / DB SSL | **ACCEPTED** |
-| **NFR-12** | Automatic Session Purge After 30 Days | `retention.integration.test.ts` | Automated cron job verified | **ACCEPTED** |
-| **NFR-13** | Audio Check Completed in Under 5 Minutes | `MicCheck.test.tsx` | Pre-flight flow executes in <30s | **ACCEPTED** |
-| **NFR-14** | Accessibility: WCAG 2.1 Level AA Compliance | `vitest-axe` across 11 screens | 0 axe violations; 45 contrast tests | **ACCEPTED** |
-| **NFR-15** | Cross-Browser Compatibility (Desktop) | Playwright Chromium | Chrome/Edge passed; Firefox/Safari partial | **PARTIAL** |
-| **NFR-16** | Average Cost per Session < ₹8.00 | `bench-pricing.test.ts` | Measured ₹0.4667 / interview | **ACCEPTED** |
-| **NFR-17** | Monthly Hosting Cost Within Student Budget | Architecture deployment specs | Cloud Run free tier + Supabase free | **ACCEPTED** |
-| **NFR-18** | Architecture Scalable to 500 Daily Users | `job-queue.test.ts` | Transactional worker queue architecture | **ACCEPTED** |
-| **NFR-19** | Scoring Consistency: Spread $\le 1.0$ Across 5 Runs | `bench-pricing.test.ts` | S-7 consistency: 26/26 passed (100%)| **ACCEPTED** |
+| Requirement | Priority | Requirement (from the §6 matrix of `docs/requirements.md`) | Automated Test Evidence | Manual / Benchmark Evidence | Status (§6 matrix) |
+|---|---|---|---|---|:---:|
+| **FR-01** | Must | Email/password account creation & sign in | `auth.test.ts`, `Login.test.tsx`, `AuthContext.test.tsx` | Golden-path E2E signs in with email and password (`golden-path.e2e.ts`) | **Done** |
+| **FR-02** | Should | Google OAuth account creation & sign in | `Login.test.tsx` | — | **Done** |
+| **FR-03** | Must | Candidate sign out | `Login.test.tsx` | — | **Done** |
+| **FR-04** | Should | Password reset via email code | `ResetPassword.test.tsx` | Uses the Supabase emailed recovery link, not a typed one-time code (`docs/not-implemented.md`) | **Partial** |
+| **FR-05** | Should | End session on browser close unless 'stay signed in' | `authStorage.test.ts`, `Login.test.tsx` | — | **Done** |
+| **FR-06** | Must | Role selection list before session start | `session.test.ts`, `NewInterview.test.tsx` | Golden-path E2E picks the Software Engineer role | **Done** |
+| **FR-07** | Should | Select interview focus within role | `session.test.ts`, `briefing.test.ts`, `NewInterview.test.tsx` | — | **Done** |
+| **FR-08** | Should | Resume file upload | `resume.test.ts`, `resume-summary.test.ts`, `session.test.ts`, `NewInterview.test.tsx` | Golden-path E2E uploads `e2e/fixtures/resume.pdf` | **Done** |
+| **FR-09** | Should | Ask question referencing resume content | `briefing.test.ts`, `voice-token.test.ts` | — | **Done** |
+| **FR-10** | Could | Verified GitHub contributions summary & briefing highlights | `Profile.test.tsx`, `githubIdentity.test.ts`, `AuthContext.test.tsx`, `github.test.ts`, `briefing.test.ts`, `voice-token.test.ts`, `interviewer.test.ts`, `next-question.test.ts`, `contracts.test.ts` | — | **Done** |
+| **FR-11** | Could | Custom profile text context upload | `briefing.test.ts`, `session.test.ts`, `NewInterview.test.tsx` | — | **Done** |
+| **FR-12** | Must | Spoken interview without typing | `geminiLiveAdapter.test.ts`, `voiceAdapter.test.ts`, `MicCheck.test.tsx`, `InterviewRoom.test.tsx` | 21 live voice turns timed in `docs/testing/performance.md` §2.4 (see NFR-01) | **Done** |
+| **FR-13** | Must | Dynamic follow-up question based on preceding answer | `briefing.test.ts`, `next-question.test.ts`, `interviewer.test.ts` | — | **Done** |
+| **FR-14** | Should | Interruption handling (barge-in stops AI speech) | `geminiLiveAdapter.test.ts`, `transcriptAccumulator.test.ts`, `InterviewRoom.test.tsx` | See NFR-02 (timing not recorded) | **Done** |
+| **FR-15** | Must | No repeated questions in same session | `briefing.test.ts`, `next-question.test.ts` | — | **Done** |
+| **FR-16** | Could | No repeated questions across last 3 sessions | `briefing.test.ts`, `recent-questions.test.ts` | — | **Done** |
+| **FR-17** | Should | Interviewer persona matching role and focus | `briefing.test.ts` | — | **Done** |
+| **FR-18** | Must | Early exit from interview session | `session.test.ts`, `InterviewRoom.test.tsx` | Golden-path E2E ends the interview through the confirmation dialog | **Done** |
+| **FR-19** | Could | Record early-end reason | `session.test.ts`, `InterviewRoom.test.tsx`, `ResultsScreen.test.tsx`, `HistoryPage.test.tsx` | — | **Done** |
+| **FR-20** | Must | Evaluation against role-specific rubric | `evaluator.test.ts` | S-4: 9/10 fixtures in range; S-7: spread ≤ 1.0 pt on 26/26 fixtures (`docs/evaluation-benchmark.md`) | **Done** |
+| **FR-21** | Must | Structured feedback with strengths and improvement areas | `evaluator.test.ts`, `PerAnswerFeedbackSection.test.tsx` | PN-6 review: 95.0% (38/40) of feedback judged specific and actionable (`docs/quality-review.md`) | **Done** |
+| **FR-22** | Must | Display feedback after session ends | `ResultsScreen.test.tsx` | Golden-path E2E reads the written feedback | **Done** |
+| **FR-23** | Should | Live feedback preparation notice without reload | `ResultsScreen.test.tsx` | Golden-path E2E waits on the feedback page until the summary appears, without reloading | **Done** |
+| **FR-24** | Must | Transcript persistence for completed session | `session.test.ts`, `geminiLiveAdapter.test.ts`, `InterviewRoom.test.tsx` | — | **Done** |
+| **FR-25** | Should | List past sessions with role and outcome | `HistoryPage.test.tsx`, `session.test.ts` | — | **Done** |
+| **FR-26** | Should | View past transcripts and feedback | `HistoryPage.test.tsx`, `ResultsScreen.test.tsx`, `session.test.ts` | — | **Done** |
+| **FR-27** | Must | Restrict access to candidate's own sessions (404) | `session.test.ts`, `feedback.test.ts`, `resume-match-api.test.ts` | — | **Done** |
+| **FR-28** | Must | Delete own past sessions & data | `session.test.ts`, `session-deletion.integration.test.ts`, `me-export.test.ts`, `ResultsScreen.test.tsx` | Cascade covered by `session-deletion.integration.test.ts` (needs `TEST_DATABASE_URL`) | **Done** |
+| **FR-29** | Could | Mark session for retention past 30 days | `session.test.ts`, `retention.integration.test.ts` | Purge-skip covered by `retention.integration.test.ts` (needs `TEST_DATABASE_URL`) | **Done** |
+| **FR-30** | Should | Full typed interview mode (no microphone needed) | `InterviewRoom.test.tsx`, `next-question.test.ts` | Golden-path E2E runs a whole typed interview | **Done** |
+| **FR-31** | Should | Add/edit roles without code change | — | Roles and rubrics live in typed code (`docs/guides/add-a-role.md`) | **Deferred** |
+| **FR-32** | Should | Owner dashboard reporting session count, duration, cost | `admin.test.ts`, `cost.test.ts`, `AdminDashboard.test.tsx` | `/admin` shows users, daily interviews, feedback ready/failed and average score by role; no session durations, costs or date-range filter | **Partial** |
+| **FR-33** | Could | Aggregate cohort statistics for the Placement Cell, no individual data | — | Dropped by team decision on 18 Nov 2026 | **Dropped** |
+| **FR-34** | Could | Compare uploaded resume with pasted job description (fit score, gaps, suggestions) | `contracts.test.ts`, `resume-match.test.ts`, `resume-match-api.test.ts`, `ResumeMatch.test.tsx` | — | **Done** |
+| **NFR-01** | Must | Spoken response within 5 seconds for ≥95% of turns | `geminiLiveAdapter.test.ts`, `latency-script.test.ts` | `docs/testing/performance.md` §2.4: 21 live turns after FX-6, p50 2,968 ms, p95 3,546 ms, 21/21 within 5 s. The SRS measure asks for 20 recorded sessions; this sample is 21 turns | **Done** |
+| **NFR-02** | Should | Barge-in interruption stops audio within 500 ms | `geminiLiveAdapter.test.ts`, `transcriptAccumulator.test.ts`, `InterviewRoom.test.tsx` | Playback stops on the `interrupted` event in mocked tests; the 50-event timing audit is not recorded | **Partial** |
+| **NFR-03** | Must | Structured feedback within 15 seconds for ≥95% of sessions | `evaluator.test.ts`, `evaluate-cli.test.ts` | `docs/testing/performance.md` §2.3: 10/24 production sessions (41.7%) within 15 s, p50 17.2 s, p95 69.1 s. **Target (≥ 95%) not met.** Bench p95: S-4 43.9 s, S-7 25.7 s | **Partial** |
+| **NFR-04** | Must | Retain transcript on evaluation failure & allow retry | `feedback.test.ts` | Retry route `POST /api/sessions/:id/feedback/retry` | **Done** |
+| **NFR-05** | Should | Recover from network drop ≤10s without losing transcript | `geminiLiveAdapter.test.ts` | Reconnect (3 attempts, resumption handle) checked with mocked sockets; the 10-session fault-injection trial is not recorded | **Partial** |
+| **NFR-06** | Should | Sustain 100 concurrent sessions | — | No 100-session load test. `docs/testing/performance.md` §2.1 has a local HTTP load test only (50 workers, 500 requests, 0 errors) | **Deferred** |
+| **NFR-07** | Must | Passwords stored salted/hashed (no plaintext) | `auth.test.ts` | Passwords are held by Supabase Auth; the app stores none | **Done** |
+| **NFR-08** | Must | All traffic encrypted in transit (TLS/HTTPS/WSS) | Verification via TLS config & deployment | TLS at Firebase Hosting and Cloud Run (config review) | **Done** |
+| **NFR-09** | Must | Third-party provider keys never exposed to browser | `voice-token.test.ts` | Single-use Gemini Live token; `GEMINI_API_KEY` stays on the server | **Done** |
+| **NFR-10** | Must | Server-side transcript corroboration for evaluation | `session.test.ts`, `transcript-integrity.test.ts`, `briefing.test.ts`, `evaluator.test.ts`, `next-question.test.ts`, `resume.test.ts` | Server-assigned turn index and timestamps (ADR-0012) | **Done** |
+| **NFR-11** | Must | Auto-delete sessions & recordings within 30 days | `retention.integration.test.ts`, `session-lifecycle.test.ts`, `voice-token.test.ts` | Daily `retention.purge` deletes un-kept ended sessions older than 30 days; `session.sweep` ends abandoned live sessions | **Done** |
+| **NFR-12** | Must | No personal data transmitted to non-essential third parties | Codebase audit | Codebase audit: only Gemini, Supabase and GitHub APIs are called | **Done** |
+| **NFR-13** | Should | First-time user can start session unaided in <5 minutes | `NewInterview.test.tsx`, `MicCheck.test.tsx` | The SRS measure is an observed 5-user trial; no trial results are recorded in the repo | **Done** |
+| **NFR-14** | Should | Non-audio interface meets WCAG 2.1 AA | `vitest-axe` screen tests, `styles.contrast.test.ts` | 14 test files run axe checks; `styles.contrast.test.ts` runs 45 contrast checks. AdminDashboard and ResumeMatch have no axe check; formal audit pending | **Partial** |
+| **NFR-15** | Should | Cross-browser support (Chrome, Firefox, Edge, Safari) | `voiceAdapter.test.ts`, `*.e2e.ts` | 8 Playwright specs; CI runs Chromium only. `docs/testing/gui.md` lists manual Chrome, Firefox, Edge and Safari checks | **Partial** |
+| **NFR-16** | Must | Average infrastructure cost per session within ceiling | `rate-limit.test.ts`, `cost.test.ts`, `bench-pricing.test.ts` | Modelled ₹11.80 per completed interview against the proposed ₹25.00 ceiling (OI-2, S-8 in `docs/evaluation-benchmark.md`) | **Done** |
+| **NFR-17** | Should | Role addition requires no code changes outside catalogue | Architecture review | A new role still edits `ROLES`, the briefing persona and `rubrics.ts` (`docs/guides/add-a-role.md`) | **Deferred** |
+| **NFR-18** | Must | ≥80% questions judged relevant to role & focus | `briefing.test.ts`, `export-review.test.ts`, `quality-review.md` | PN-6 review: 97.5% (39/40) of entries judged relevant (`docs/quality-review.md`) | **Done** |
+| **NFR-19** | Must | ≥80% feedback items judged specific & actionable | `evaluator.test.ts`, `bench-pricing.test.ts`, `export-review.test.ts`, `evaluation-benchmark.md`, `quality-review.md` | PN-6 review: 95.0% (38/40) judged specific and actionable (`docs/quality-review.md`); S-7 spread ≤ 1.0 pt on 26/26 fixtures is supporting evidence | **Done** |
+| **DR-06** | Domain | Personal-data handling compliance for candidate audio/transcripts | `session.test.ts`, `auth.test.ts`, `me-export.test.ts` | Account deletion, JSON export and 404 ownership checks | **Done** |
 
 ---
 
 ## 12. Known Limitations, Observations, and Non-Fatal Warnings
 
 ### 12.1 Performance & Latency Limitations
-1. **Feedback Generation Latency (NFR-03):** Generating detailed per-answer feedback, category rubrics, and model answers requires ~1,053 output tokens from `gemini-3.8-flash`, resulting in an empirical p95 latency of 25.7 seconds (S-7) and 43.8 seconds with retries (S-4), exceeding the 15-second NFR-03 target. In production, this latency is handled asynchronously by background worker jobs (`apps/api/src/worker.ts`), preventing candidate interview turns from blocking.
+1. **Feedback Generation Latency (NFR-03, not met):** In production, 10 of 24 sessions (41.7%) had feedback within 15 s; p50 was 17.2 s and p95 69.1 s (`docs/testing/performance.md` §2.3), against a target of 95% within 15 s. The benchmarks agree: p95 25.7 s in S-7 and 43.9 s with retries in S-4. Evaluation runs in the background worker (`apps/api/src/worker.ts`), so the candidate is never blocked; the results page shows that feedback is being prepared (FR-23).
 2. **External LLM Free-Tier Availability:** Under free-tier Gemini API keys, high concurrency occasionally triggers HTTP 503 ("high demand") errors requiring retry backoff delays.
 
 ### 12.2 Browser-Specific Limitations
@@ -505,38 +495,37 @@ The verified CI logs contain several expected non-fatal warnings:
 
 ```
 [Quality Gate Checklist]
-  [x] Static Typecheck: Clean (0 errors across monorepo)
-  [x] Automated CI Vitest Suite: 100% Pass (1,091 / 1,091 tests)
-  [x] Docker Container Boot & Health Check: Pass (/health 200 OK)
-  [x] End-to-End Golden Path in CI: Pass (Playwright Chromium)
-  [x] Database Integration Suites: 100% Pass (18 / 18 tests)
-  [x] AI Evaluator Accuracy (S-4): 90% Pass (>= 80% threshold)
-  [x] Evaluator Score Consistency (S-7): 100% Pass (Spread <= 1.0 pt)
-  [x] Spoken Response Latency (NFR-01): Pass (p95 = 2.15s <= 5.0s)
-  [x] Screen Accessibility Audits (PN-5): 0 Violations (11 screens)
-  [!] Feedback Generation Latency (NFR-03): Exceeds 15s (Mitigated via worker)
-  [!] Cross-Browser Matrix: Tier 1 complete; Tier 2 partial
+  [x] Vitest suites on c40d80a: 0 failed (1,516 passed, 26 DB-backed skipped)
+  [ ] Database Integration Suites: not run locally (run in CI check job)
+  [ ] End-to-End specs (8, Chromium in CI): not run for this report
+  [x] AI Evaluator Accuracy (S-4): 9/10 fixtures in range (>= 8 required)
+  [x] Evaluator Score Consistency (S-7): spread <= 1.0 pt on 26/26 fixtures
+  [x] Spoken Response Latency (NFR-01): p95 = 3,546 ms, 21/21 turns <= 5 s
+  [x] Question Relevance (NFR-18): 97.5%; Feedback Quality (NFR-19): 95.0%
+  [!] Accessibility (NFR-14): axe passes in 14 files; 2 screens unchecked
+  [!] Feedback Generation Latency (NFR-03): 41.7% within 15 s (target 95%)
+  [!] Cross-Browser (NFR-15): CI runs Chromium only
 ```
 
 ### Final Release Recommendation
 **Status: CONDITIONAL ACCEPTANCE FOR STAGING RELEASE.**
 
 The core application architecture demonstrates outstanding stability, contract integrity, and evaluation consistency:
-- The automated test suite is comprehensive and reliable, achieving 1,092 passing automated tests in continuous integration.
-- The dual voice adapter architecture operates effectively, with interactive voice latency (2.15s p95) well within the 5.0-second interactive requirement.
-- Accessibility compliance across all 11 user screens has been established via automated axe-core audits.
+- The Vitest suites ran on `c40d80a` with 1,516 tests passed, 0 failed and 26 database-backed tests skipped.
+- The dual voice adapter architecture operates effectively: p95 spoken latency was 3,546 ms over 21 live turns, inside the 5-second requirement.
+- Automated axe checks pass in 14 test files (12 screens plus Navbar and ThemeSwitcher).
 
 **Outstanding Pre-Production Actions:**
-1. Execute post-deployment smoke verification on the live hosting URL to validate live WebSockets against the Cloud Run backend.
-2. Compile formal stopwatch timing data for the 50-event barge-in interruption trial (NFR-02) and 10-session network fault-injection trial (NFR-05).
-3. Complete formal manual verification on macOS Safari and Linux Firefox desktop platforms.
+1. Bring feedback time (NFR-03) toward 95% within 15 s; it is 41.7% today.
+2. Execute post-deployment smoke verification on the live hosting URL to validate live WebSockets against the Cloud Run backend.
+3. Compile formal stopwatch timing data for the 50-event barge-in interruption trial (NFR-02) and 10-session network fault-injection trial (NFR-05).
+4. Run the Playwright specs in Firefox and WebKit as well as Chromium (NFR-15).
 
 ---
 
 ## 14. Evidence Sources and Repository References
 
 1. **Continuous Integration Evidence:**
-   - GitHub Actions CI #396, Commit `aceff94`, November 22, 2026.
    - Workflow Definition: `.github/workflows/ci.yml`
    - Repository Actions Dashboard: [https://github.com/prayag-kachhia/AI-Interviewer/actions](https://github.com/prayag-kachhia/AI-Interviewer/actions)
 2. **Sprint Delivery Issues and Merged Pull Requests:**
@@ -548,6 +537,8 @@ The core application architecture demonstrates outstanding stability, contract i
 3. **Repository Specifications & Architecture Records:**
    - Requirements Specification: `docs/requirements.md`
    - Evaluation Benchmark Report: `docs/evaluation-benchmark.md`
+   - Performance and Latency Report: `docs/testing/performance.md`
+   - Quality Review (NFR-18 / NFR-19): `docs/quality-review.md`
    - [ADR-0012: Transcript Integrity](adr/0012-transcript-integrity.md)
    - [ADR-0013: Postgres Job Queue](adr/0013-job-queue.md)
    - [ADR-0014: Voice Transport](adr/0014-voice-transport.md)
@@ -561,10 +552,10 @@ This section consolidates the testing evidence produced during Sprint 6. Each te
 
 | Task | Testing area | Evidence document | Status |
 |---|---|---|---|
-| TS-1, TS-2, TS-3 (#347–#349) | Unit testing and code coverage | [coverage.md](testing/coverage.md) | Available; coverage improvements may be added later |
-| TS-4 (#350) | White-box test design | `docs/testing/white-box.md` | Pending — not yet present in this branch |
-| TS-5 (#351) | Mutation testing | `docs/testing/mutation.md` | Pending — not yet present in this branch |
-| TS-6 (#352) | Black-box testing, equivalence classes and boundary values | `docs/testing/black-box.md` | Pending — not yet present in this branch |
+| TS-1, TS-2, TS-3 (#347–#349) | Unit testing and code coverage | [coverage.md](testing/coverage.md) | Available; the web coverage work in PR #410 is not merged into this branch |
+| TS-4 (#350) | White-box test design | `docs/testing/white-box.md` | Added by PRs #384/#385; not merged into this branch, so no results are quoted here |
+| TS-5 (#351) | Mutation testing | [mutation.md](testing/mutation.md) | Available (merged in #412) |
+| TS-6 (#352) | Black-box testing, equivalence classes and boundary values | `docs/testing/black-box.md` | Added by PR #387; not merged into this branch, so no results are quoted here |
 | TS-7 (#353) | Acceptance testing on the live site | [acceptance.md](testing/acceptance.md) | Available |
 | TS-8 (#354) | GUI testing and browser coverage | [gui.md](testing/gui.md) | Available |
 | TS-9 (#355) | Performance and latency testing | [performance.md](testing/performance.md) | Available |
@@ -573,10 +564,11 @@ This section consolidates the testing evidence produced during Sprint 6. Each te
 ### Testing Evidence Summary
 
 - **Coverage (TS-1):** Vitest V8 coverage reporting is integrated for the API and web packages. Statement, branch, function and line coverage, exclusions and coverage gaps are recorded in `docs/testing/coverage.md`. TS-2 and TS-3 improvements should be incorporated when available.
-- **White-box, mutation and black-box testing (TS-4–TS-6):** Dedicated evidence documents are expected. Results are not yet available in this branch and are not counted as completed here.
+- **Mutation testing (TS-5):** StrykerJS results are in `docs/testing/mutation.md` (overall score 58.54% before and 87.08% after the targeted tests).
+- **White-box and black-box testing (TS-4, TS-6):** `docs/testing/white-box.md` and `docs/testing/black-box.md` come from PRs #384/#385 and #387, which are not merged into this branch; see those documents for their results.
 - **Acceptance testing (TS-7):** Live-site acceptance testing evidence is recorded in `docs/testing/acceptance.md`.
 - **GUI testing (TS-8):** Additional user-interface and browser testing evidence is recorded in `docs/testing/gui.md`.
-- **Performance testing (TS-9):** Performance and latency testing findings are recorded in `docs/testing/performance.md`.
+- **Performance testing (TS-9):** `docs/testing/performance.md` is the source for NFR-01 (met: p95 3,546 ms over 21 live turns) and NFR-03 (not met: 41.7% within 15 s).
 - **Security testing (TS-10):** Security testing findings are recorded in `docs/testing/security.md`.
 
 ### Reporting Notes
