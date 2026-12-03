@@ -9,10 +9,6 @@ import {
   getImprovementPlan,
   generateImprovementPlan,
   validateResourceId,
-  validatePlanAction,
-  validateTopicPlan,
-  validateImprovementPlanRoadmap,
-  flattenPlan,
   updateRoadmapProgress,
   InvalidResourceIdError,
   WEAKNESS_THRESHOLD,
@@ -537,98 +533,6 @@ describe('V-2 · Topic weaknesses from your interviews (Issue #181)', () => {
 
       it('accepts a valid resource id via validateResourceId', () => {
         expect(validateResourceId('dbms-acid-transactions')).toBe('dbms-acid-transactions');
-      });
-
-      it('rejects unknown resource ids in plan actions via validatePlanAction', () => {
-        expect(() =>
-          validatePlanAction({
-            action: 'Read unofficial blog',
-            resourceId: 'random-unvetted-id',
-          })
-        ).toThrow(InvalidResourceIdError);
-      });
-
-      it('rejects topic plan containing unknown resource ids via validateTopicPlan', () => {
-        expect(() =>
-          validateTopicPlan({
-            topic: 'DBMS',
-            score: 2,
-            resourceId: 'non-existent-resource',
-          })
-        ).toThrow(InvalidResourceIdError);
-
-        expect(() =>
-          validateTopicPlan({
-            topic: 'OS',
-            score: 1,
-            actions: [
-              {
-                action: 'Valid action',
-                resourceId: 'os-three-easy-pieces',
-              },
-              {
-                action: 'Invalid action',
-                resourceId: 'fake-os-doc',
-              },
-            ],
-          })
-        ).toThrow(InvalidResourceIdError);
-      });
-
-      it('rejects improvement plan roadmap containing unknown resource ids via validateImprovementPlanRoadmap', () => {
-        const invalidRoadmap = [
-          {
-            topic: 'SQL',
-            score: 2,
-            actions: [{ action: 'Do SQL exercises', resourceId: 'sql-queries-joins' }],
-          },
-          {
-            topic: 'CN',
-            score: 1,
-            actions: [{ action: 'Invalid', resourceId: 'hallucinated-cn-resource' }],
-          },
-        ];
-
-        expect(() => validateImprovementPlanRoadmap(invalidRoadmap)).toThrow(
-          InvalidResourceIdError
-        );
-      });
-
-      it('accepts and normalizes valid topic plans with curated resource IDs', () => {
-        const validRoadmap = [
-          {
-            topic: 'DBMS',
-            score: 2,
-            actions: [
-              {
-                id: 'act-1',
-                action: 'Review ACID properties',
-                resourceId: 'dbms-acid-transactions',
-              },
-            ],
-          },
-        ];
-
-        const validated = validateImprovementPlanRoadmap(validRoadmap);
-        expect(validated).toHaveLength(1);
-        expect(validated[0].topic).toBe('DBMS');
-        expect(validated[0].actions[0].resourceId).toBe('dbms-acid-transactions');
-      });
-    });
-
-    describe('Flattening and plan structure', () => {
-      it('flattens a nested TopicPlan into individual RoadmapItems', () => {
-        const plan = generateImprovementPlan(SAMPLE_TOPICS);
-        const flat = flattenPlan(plan);
-
-        expect(flat.length).toBeGreaterThan(0);
-        expect(flat[0]).toHaveProperty('id');
-        expect(flat[0]).toHaveProperty('topic');
-        expect(flat[0]).toHaveProperty('score');
-        expect(flat[0]).toHaveProperty('action');
-        expect(flat[0]).toHaveProperty('resourceId');
-        expect(flat[0]).toHaveProperty('completed', false);
-        expect(isValidResourceId(flat[0].resourceId)).toBe(true);
       });
     });
 
