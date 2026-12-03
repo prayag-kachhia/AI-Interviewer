@@ -1,7 +1,8 @@
 // useFeedback.ts
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Feedback } from "@interview/contracts";
-import { getFeedback } from "../../lib/api";
+import { getFeedback, getSessions } from "../../lib/api";
+import type { HistorySession } from "../../types";
 
 const POLL_INTERVAL_MS = 3000;
 // After this long still pending, the screen says it is taking longer than usual.
@@ -11,10 +12,16 @@ const LONG_WAIT_MS = 60_000;
 // sessionId is undefined only before the results screen redirects away; the hook then does nothing.
 export function useFeedback(sessionId: string | undefined, reloadKey = 0) {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const previousSessionId = useRef(sessionId);
   const [error, setError] = useState<string | null>(null);
   const [isLongWait, setIsLongWait] = useState(false);
 
   useEffect(() => {
+    // Reset feedback only when navigating to another session, not when retrying.
+    if (previousSessionId.current !== sessionId) {
+      previousSessionId.current = sessionId;
+      setFeedback(null);
+    }
     if (!sessionId) return;
     const id = sessionId;
     let cancelled = false;
@@ -52,3 +59,59 @@ export function useFeedback(sessionId: string | undefined, reloadKey = 0) {
 
   return { feedback, error, isLongWait };
 }
+
+export interface UseSessionsHistoryResult {
+  sessions: HistorySession[];
+  isLoading: boolean;
+  error: string | null;
+}
+
+export function useSessionsHistory(sessionId: string | undefined): UseSessionsHistoryResult {
+  const [sessions, setSessions] = useState<HistorySession[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(Boolean(sessionId));
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadSessions() {
+      setSessions([]);
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const response = await getSessions();
+        if (cancelled) return;
+        if (response && response.success === false) {
+          throw new Error(response.message || "Unable to load previous interviews.");
+        }
+        setSessions(Array.isArray(response?.data) ? response.data : []);
+        setError(null);
+      } catch {
+        if (!cancelled) {
+          setSessions([]);
+          setError("Unable to load previous interviews for comparison.");
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    if (sessionId) {
+      loadSessions();
+    } else {
+      setIsLoading(false);
+      setSessions([]);
+      setError(null);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+
+  return { sessions, isLoading, error };
+}
+
