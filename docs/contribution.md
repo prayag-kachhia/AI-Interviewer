@@ -8,20 +8,20 @@ Live site: https://ai-interviewer-it314.web.app · Repository: https://github.co
 
 Half of the project marks are shared equally (5% each). The other half follows each member's counted pull requests, using the team's own rule from `docs/final-sprints.md`: a PR counts when it changes the product's code (API, web app, contracts, database, worker or a team script) or adds automated tests; a PR that only changes documents or configuration does not. Reviews and documents are listed as evidence; they do not change the split.
 
-Numbers from GitHub on 03 Dec 2026, 10:37 IST: 144 counted PRs merged into `main`.
+Numbers from GitHub on 03 Dec 2026, 10:54 IST: 146 counted PRs merged into `main`.
 
 | Member | Area | Counted PRs | Issues closed | PRs reviewed | Share |
 |---|---|---|---|---|---|
-| Prayag | Group leader: planning, architecture, UI and interview setup, deployment | 40 | 31 | 35 | 18.9% |
+| Prayag | Group leader: planning, architecture, UI and interview setup, deployment | 40 | 33 | 38 | 18.7% |
 | Raj | Sign-in, resume and admin | 11 | 17 | 1 | 8.8% |
 | Ved | Improvement guide and user documentation | 7 | 12 | 5 | 7.4% |
-| Vishwa | Voice transport (Gemini Live) | 13 | 16 | 5 | 9.5% |
-| Prakriti | Typed mode, transcript integrity, interview context, requirements | 12 | 17 | 0 | 9.2% |
-| Praneel | Role-wise evaluation and quality | 12 | 14 | 5 | 9.2% |
-| Rahi | Interview history and analytics | 12 | 12 | 0 | 9.2% |
+| Vishwa | Voice transport (Gemini Live) | 13 | 16 | 5 | 9.4% |
+| Prakriti | Typed mode, transcript integrity, interview context, requirements | 12 | 17 | 0 | 9.1% |
+| Praneel | Role-wise evaluation and quality | 12 | 14 | 5 | 9.1% |
+| Rahi | Interview history and analytics | 12 | 12 | 0 | 9.1% |
 | Kishan | The interviewer: briefing, question flow and interview controls | 16 | 23 | 3 | 10.5% |
 | Shaurya | Feedback scoring | 9 | 11 | 4 | 8.1% |
-| Vismay | Data, privacy and GitHub | 12 | 14 | 2 | 9.2% |
+| Vismay | Data, privacy and GitHub | 14 | 16 | 2 | 9.8% |
 
 Total: 100.0%. The signed copy, with each member's student ID, was handed to the course instructor.
 
