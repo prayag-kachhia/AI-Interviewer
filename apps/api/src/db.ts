@@ -6,7 +6,7 @@ if (!connectionString || connectionString.trim() === '') {
   throw new Error('DATABASE_URL environment variable is required');
 }
 
-const adapter = new PrismaPg({ connectionString, max: 5, options: '-c timezone=UTC' });
+const adapter = new PrismaPg({ connectionString, max: 5 });
 
 const prisma = new PrismaClient({ adapter });
 
