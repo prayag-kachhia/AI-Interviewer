@@ -1561,8 +1561,11 @@ describe("Login Screen - Stay Signed In (FR-05 / Issue #198)", () => {
       success: true,
       data: {
         id: "profile-del-user",
+        supabaseUserId: "profile-del-user",
         email: "profile-delete@example.com",
         name: "Profile Delete User",
+        isAdmin: false,
+        githubUsername: null,
       },
     });
     vi.mocked(api.deleteUserAccount).mockResolvedValueOnce({
@@ -1628,8 +1631,11 @@ describe("Login Screen - Stay Signed In (FR-05 / Issue #198)", () => {
       success: true,
       data: {
         id: "profile-del-err-user",
+        supabaseUserId: "profile-del-err-user",
         email: "profile-delete-err@example.com",
         name: "Profile Delete Err User",
+        isAdmin: false,
+        githubUsername: null,
       },
     });
     vi.mocked(api.deleteUserAccount).mockResolvedValueOnce({
@@ -1702,8 +1708,11 @@ describe("Login Screen - Stay Signed In (FR-05 / Issue #198)", () => {
       success: true,
       data: {
         id: "profile-del-sync-user",
+        supabaseUserId: "profile-del-sync-user",
         email: "profile-delete-sync@example.com",
         name: "Profile Delete Sync User",
+        isAdmin: false,
+        githubUsername: null,
       },
     });
     vi.mocked(api.deleteUserAccount).mockResolvedValueOnce({
