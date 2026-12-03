@@ -391,11 +391,16 @@ Live-site verification: **PENDING** — Post-merge smoke verification of end-to-
 
 ### Live benchmark status for Gemini 4 Hydrogen (FX-20)
 
-- **Status:** Blocked in this environment — `apps/api/.env` is not present and `GEMINI_API_KEY` is not set in the environment, so live 5-run benchmarking against `gemini-4-hydrogen` could not be executed here.
+- **Status:** Preliminary live comparison completed on 2026-12-03. Five-run consistency validation remains outstanding.
+- **Scope:** 22 common transcript fixtures, with one successful evaluation per fixture per model. Four additional Hydrogen fixtures (`backend-developer-average`, `data-analyst-strong`, `off-topic`, `tech-stack-java`) were excluded because they were absent from the Flash cache.
+- **Gemini 4 Hydrogen:** Average estimated cost per evaluation: **$0.013758**; average latency: **18,881 ms**; expected-score checks passed: **21/22**.
+- **Gemini 3.8 Flash:** Average estimated cost per evaluation: **$0.005701**; average latency: **36,063 ms**; expected-score checks passed: **22/22**.
+- **Comparison:** Hydrogen was approximately **47.7% faster** and **2.41× more expensive** per evaluation in this sample.
+- **Cost limitation:** These are estimates based on recorded prompt/output tokens and configured model pricing, not complete end-to-end interview costs. Failed primary-attempt token usage is not captured in the successful-run cache.
+- **Consistency limitation:** One run per fixture is insufficient to establish five-run consistency. The existing S-7 benchmark results are separate and unchanged.
 - **Reproducible command (run with a valid `GEMINI_API_KEY` in `apps/api/.env` or environment):**
   ```bash
   bun --cwd apps/api scripts/bench.ts --runs 5
-  ```
 
 ---
 
