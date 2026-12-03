@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { Feedback, PerAnswerFeedback } from '@interview/contracts';
+import {
+  Feedback,
+  PerAnswerFeedback,
+  GitHubContributionSummaryItem,
+  GitHubContributionsSummary,
+} from '@interview/contracts';
 
 describe('Contracts — PN-9 PerAnswerFeedback (#174)', () => {
   it('parses valid perAnswer data with question, summary, strengths, and improvements', () => {
@@ -108,5 +113,107 @@ describe('Contracts — PN-9 PerAnswerFeedback (#174)', () => {
     expect(parsed.perAnswer).toBeUndefined();
     expect(parsed.summary).toBe(legacyFeedback.summary);
     expect(parsed.scores).toHaveLength(1);
+  });
+});
+
+describe('Contracts — FR-10 GitHub Contributions Summary', () => {
+  const validItem = {
+    repoName: 'org/engine',
+    repoUrl: 'https://github.com/org/engine',
+    repoStars: 420,
+    title: 'Add bounded worker queue',
+    prNumber: 55,
+    prUrl: 'https://github.com/org/engine/pull/55',
+    merged: true,
+    additions: 120,
+    deletions: 30,
+    filesChanged: 4,
+    summary: 'Implemented bounded worker queue with transactional row locks.',
+  };
+
+  it('GitHubContributionSummaryItem validates required and optional fields', () => {
+    const withoutFiles = GitHubContributionSummaryItem.parse(validItem);
+    expect(withoutFiles.changedFileNames).toBeUndefined();
+    expect(withoutFiles.merged).toBe(true);
+
+    const withFiles = GitHubContributionSummaryItem.parse({
+      ...validItem,
+      changedFileNames: ['src/worker.ts', 'src/worker.test.ts'],
+    });
+    expect(withFiles.changedFileNames).toEqual(['src/worker.ts', 'src/worker.test.ts']);
+  });
+
+  it('GitHubContributionSummaryItem rejects invalid field types and negative integers', () => {
+    expect(() =>
+      GitHubContributionSummaryItem.parse({ ...validItem, repoStars: -1 })
+    ).toThrow();
+    expect(() =>
+      GitHubContributionSummaryItem.parse({ ...validItem, additions: -5 })
+    ).toThrow();
+    expect(() =>
+      GitHubContributionSummaryItem.parse({ ...validItem, deletions: 1.5 })
+    ).toThrow();
+    expect(() =>
+      GitHubContributionSummaryItem.parse({ ...validItem, merged: 'yes' })
+    ).toThrow();
+    expect(() =>
+      GitHubContributionSummaryItem.parse({ ...validItem, summary: undefined })
+    ).toThrow();
+  });
+
+  it('GitHubContributionsSummary parses linked, unlinked, and pending API response payloads', () => {
+    const unlinked = GitHubContributionsSummary.parse({
+      linked: false,
+      login: null,
+      pending: false,
+      fetchedAt: null,
+      meaningfulCount: 0,
+      repoCount: 0,
+      repositories: [],
+      contributions: [],
+    });
+    expect(unlinked.linked).toBe(false);
+    expect(unlinked.contributions).toEqual([]);
+
+    const populated = GitHubContributionsSummary.parse({
+      linked: true,
+      login: 'octodev',
+      pending: true,
+      fetchedAt: '2026-11-20T12:00:00.000Z',
+      meaningfulCount: 1,
+      repoCount: 1,
+      repositories: ['org/engine'],
+      contributions: [validItem],
+    });
+    expect(populated.meaningfulCount).toBe(1);
+    expect(populated.contributions[0].repoName).toBe('org/engine');
+  });
+
+  it('GitHubContributionsSummary rejects malformed payloads', () => {
+    expect(() =>
+      GitHubContributionsSummary.parse({
+        linked: 'true',
+        login: null,
+        pending: false,
+        fetchedAt: null,
+        meaningfulCount: 0,
+        repoCount: 0,
+        repositories: [],
+        contributions: [],
+      })
+    ).toThrow();
+
+    expect(() =>
+      GitHubContributionsSummary.parse({
+        linked: true,
+        login: 'octodev',
+        pending: false,
+        fetchedAt: null,
+        meaningfulCount: -1,
+        repoCount: 0,
+        repositories: ['org/engine'],
+        contributions: [{ bad: 'item' }],
+      })
+    ).toThrow();
   });
 });

@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { authenticate } from '../middleware/auth';
+import { resumeAnalyzeLimiter } from '../middleware/rate-limit';
 import prisma from '../db';
-import { extractTextFromPdfBuffer } from '../services/pdf.service';
+import { extractTextFromPdfBuffer, isPdfBuffer } from '../services/pdf.service';
 import { analyzeResumeWithAI } from '../services/gemini.service';
 import { getUserResourceOr404 } from '../errors';
 import type { CandidateProfile } from '@interview/contracts';
@@ -66,7 +67,7 @@ const upload = multer({
 });
 
 // Protect these routes with authentication middleware
-router.post('/analyze', authenticate, upload.single('resume'), async (req, res) => {
+router.post('/analyze', authenticate, resumeAnalyzeLimiter, upload.single('resume'), async (req, res) => {
   const userId = req.user!.id;
 
   if (!req.file) {
@@ -74,11 +75,7 @@ router.post('/analyze', authenticate, upload.single('resume'), async (req, res) 
     return;
   }
 
-  const isPdf = req.file.mimetype === 'application/pdf' || 
-                req.file.mimetype === 'application/x-pdf' || 
-                req.file.originalname.toLowerCase().endsWith('.pdf');
-
-  if (!isPdf) {
+  if (!isPdfBuffer(req.file.buffer)) {
     res.status(400).json({ success: false, message: 'Only PDF files are supported' });
     return;
   }

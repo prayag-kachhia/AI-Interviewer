@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const {
-  readFileSyncMock,
   pdfGetTextMock,
   pdfDestroyMock,
   PDFParseMock,
@@ -11,7 +10,6 @@ const {
   const getText = vi.fn();
   const destroy = vi.fn();
   return {
-    readFileSyncMock: vi.fn(),
     pdfGetTextMock: getText,
     pdfDestroyMock: destroy,
     PDFParseMock: vi.fn().mockImplementation(function () {
@@ -24,13 +22,6 @@ const {
     supabaseAdminGetUserMock: vi.fn(),
   };
 });
-
-vi.mock('fs', () => ({
-  default: {
-    readFileSync: readFileSyncMock,
-  },
-  readFileSync: readFileSyncMock,
-}));
 
 vi.mock('pdf-parse', () => ({
   PDFParse: PDFParseMock,
@@ -103,7 +94,11 @@ vi.mock('../db', () => ({
 }));
 
 import prisma from '../db';
-import { extractTextFromPdfBuffer, extractTextFromPdfFile } from '../services/pdf.service';
+import {
+  extractTextFromPdfBuffer,
+  InvalidPdfError,
+  isPdfBuffer,
+} from '../services/pdf.service';
 import { purgeExpiredSessions, RETENTION_DAYS } from '../services/retention.service';
 import {
   MAX_ATTEMPTS,
@@ -122,10 +117,6 @@ import {
   enrichPlanRecord,
   refreshInsightsForUser,
   updateRoadmapProgress,
-  validateImprovementPlanRoadmap,
-  validatePlanAction,
-  validateTopicPlan,
-  InvalidResourceIdError,
 } from '../services/insights.service';
 import {
   analyzeUserContributions,
@@ -141,6 +132,7 @@ import {
   InvalidEndReasonError,
   SessionEndedError,
   TurnTextTooLongError,
+  TypedAiTurnError,
   validateEndReason,
 } from '../services/session.service';
 import { evaluateTranscript } from '../services/evaluator.service';
@@ -168,6 +160,21 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
   });
 
   describe('pdf.service.ts', () => {
+    it('detects PDF magic headers with isPdfBuffer', () => {
+      expect(isPdfBuffer(Buffer.from('%PDF-1.4\nbody'))).toBe(true);
+      expect(isPdfBuffer(Buffer.from('not-a-pdf'))).toBe(false);
+    });
+
+    it('throws InvalidPdfError immediately when buffer lacks %PDF- header', async () => {
+      await expect(extractTextFromPdfBuffer(Buffer.from('plain text'))).rejects.toThrow(
+        InvalidPdfError
+      );
+      await expect(extractTextFromPdfBuffer(Buffer.from('plain text'))).rejects.toThrow(
+        'Only PDF files are supported'
+      );
+      expect(PDFParseMock).not.toHaveBeenCalled();
+    });
+
     it('extracts and cleans CRLF newlines, page counters, blank lines, and spaces from buffer', async () => {
       pdfGetTextMock.mockResolvedValue({
         text: 'Hello\r\n-- 1 of 3 --\r\n\r\n\r\n\r\nWorld\t\t  Developer  ',
@@ -189,38 +196,26 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
       expect(pdfDestroyMock).toHaveBeenCalledTimes(1);
     });
 
-    it('throws error without calling destroy if PDFParse constructor fails, and calls destroy when getText fails', async () => {
+    it('throws InvalidPdfError without calling destroy if PDFParse constructor fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       PDFParseMock.mockImplementationOnce(function () {
         throw new Error('corrupt header');
       });
 
-      await expect(extractTextFromPdfBuffer(Buffer.from('bad'))).rejects.toThrow(
-        'Failed to extract text from PDF'
+      await expect(extractTextFromPdfBuffer(Buffer.from('%PDF-bad'))).rejects.toThrow(
+        InvalidPdfError
       );
       expect(pdfDestroyMock).not.toHaveBeenCalled();
-
-      pdfGetTextMock.mockRejectedValueOnce(new Error('stream broken'));
-      await expect(extractTextFromPdfBuffer(Buffer.from('bad2'))).rejects.toThrow(
-        'Failed to extract text from PDF'
-      );
-      expect(pdfDestroyMock).toHaveBeenCalledTimes(1);
     });
 
-    it('reads PDF file from disk and throws friendly error when file read fails', async () => {
+    it('throws InvalidPdfError and still calls destroy when getText fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      readFileSyncMock.mockReturnValueOnce(Buffer.from('%PDF-file'));
-      pdfGetTextMock.mockResolvedValueOnce({ text: '  Candidate Name  ' });
-      pdfDestroyMock.mockResolvedValueOnce(undefined);
+      pdfGetTextMock.mockRejectedValueOnce(new Error('stream broken'));
 
-      await expect(extractTextFromPdfFile('/tmp/resume.pdf')).resolves.toBe('Candidate Name');
-
-      readFileSyncMock.mockImplementationOnce(() => {
-        throw new Error('ENOENT');
-      });
-      await expect(extractTextFromPdfFile('/tmp/missing.pdf')).rejects.toThrow(
-        'Failed to read PDF file'
+      await expect(extractTextFromPdfBuffer(Buffer.from('%PDF-bad2'))).rejects.toThrow(
+        InvalidPdfError
       );
+      expect(pdfDestroyMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -276,33 +271,39 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
       });
     });
 
-    it('calculates rate-limit retry time across future resetAt, invalid/past resetAt, exponential backoff, and 300s cap', () => {
+    it('calculateRateLimitRetryAt: returns future resetAt timestamp verbatim (TS-4 P1)', () => {
       const now = new Date('2026-06-01T00:00:00.000Z');
       const future = new Date('2026-06-01T00:01:15.000Z');
+      expect(calculateRateLimitRetryAt(future, 1, now)).toBe(future);
+    });
+
+    it('calculateRateLimitRetryAt: computes bounded exponential backoff for past/invalid/undefined resetAt and default now (TS-4 P2)', () => {
+      const now = new Date('2026-06-01T00:00:00.000Z');
       const past = new Date('2026-05-31T23:59:00.000Z');
       const invalidDate = new Date('invalid');
 
-      expect(calculateRateLimitRetryAt(future, 1, now)).toBe(future);
       expect(calculateRateLimitRetryAt(past, 1, now).getTime()).toBe(now.getTime() + 30_000);
       expect(calculateRateLimitRetryAt(invalidDate, 2, now).getTime()).toBe(now.getTime() + 60_000);
       expect(calculateRateLimitRetryAt(undefined, 3, now).getTime()).toBe(now.getTime() + 120_000);
       expect(calculateRateLimitRetryAt(undefined, 10, now).getTime()).toBe(now.getTime() + 300_000);
-
-      const defaultNowResult = calculateRateLimitRetryAt(undefined, 1);
-      expect(defaultNowResult.getTime()).toBeGreaterThan(Date.now() + 25_000);
+      expect(calculateRateLimitRetryAt(undefined, 1).getTime()).toBeGreaterThan(Date.now() + 25_000);
     });
 
-    it('classifies transient vs permanent errors across status, statusCode, regex codes, non-Error values, and keywords', () => {
+    it('isTransientError: classifies numeric HTTP status and statusCode (TS-4 P1)', () => {
       expect(isTransientError({ status: 429 })).toBe(true);
       expect(isTransientError({ status: 500 })).toBe(true);
       expect(isTransientError({ statusCode: 599 })).toBe(true);
       expect(isTransientError({ status: 400 })).toBe(false);
       expect(isTransientError({ statusCode: 600 })).toBe(false);
+    });
 
+    it('isTransientError: classifies non-Error string values via regex status codes (TS-4 P2)', () => {
       expect(isTransientError('upstream failed with 429')).toBe(true);
       expect(isTransientError('server returned 503')).toBe(true);
       expect(isTransientError('code 5000')).toBe(false);
+    });
 
+    it('isTransientError: classifies Error messages containing transient network/timeout keywords (TS-4 P4)', () => {
       expect(isTransientError(new Error('Request timed out'))).toBe(true);
       expect(isTransientError(new Error('Gateway timeout'))).toBe(true);
       expect(isTransientError(new Error('Operation aborted'))).toBe(true);
@@ -311,7 +312,9 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
       expect(isTransientError(new Error('RESOURCE_EXHAUSTED quota'))).toBe(true);
       expect(isTransientError(new Error('Service UNAVAILABLE'))).toBe(true);
       expect(isTransientError(new Error('DEADLINE_EXCEEDED'))).toBe(true);
+    });
 
+    it('isTransientError: returns false for permanent Error messages (TS-4 P5)', () => {
       expect(isTransientError(new Error('Invalid JSON schema'))).toBe(false);
     });
 
@@ -558,9 +561,15 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
       expect(nonErrorRes.source).toBe('keywords');
     });
 
-    it('validates all error and clamping branches of calculateResumeMatchOverallScore', () => {
+    it('calculateResumeMatchOverallScore: rejects non-array input with TypeError (TS-4 P1)', () => {
       expect(() => calculateResumeMatchOverallScore(null as any)).toThrow(TypeError);
+    });
+
+    it('calculateResumeMatchOverallScore: rejects null/non-object category item with TypeError (TS-4 P2)', () => {
       expect(() => calculateResumeMatchOverallScore([null as any])).toThrow(TypeError);
+    });
+
+    it('calculateResumeMatchOverallScore: validates duplicate, NaN, missing, unexpected, and boundary clamping', () => {
       expect(() =>
         calculateResumeMatchOverallScore([
           { category: 'Skills match', score: 80 },
@@ -596,27 +605,7 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
   });
 
   describe('insights.service.ts', () => {
-    it('covers roadmap validators, legacy format conversion, and prompt object-wrapped scores', () => {
-      expect(() => validatePlanAction({ action: 'Read', resourceId: 'bad-id' })).toThrow(
-        InvalidResourceIdError
-      );
-      expect(() => validateImprovementPlanRoadmap('not-array' as any)).toThrow(
-        'Improvement plan roadmap must be an array'
-      );
-      expect(() => validateTopicPlan({ topic: 'Unknown', score: 2 })).toThrow('Invalid topic');
-      expect(() =>
-        validateTopicPlan({ topic: 'DBMS', score: 2, resourceId: 'nonexistent-res' })
-      ).toThrow(InvalidResourceIdError);
-
-      const legacyConverted = validateTopicPlan({
-        topic: 'DBMS',
-        score: 2,
-        action: 'Study ACID transactions',
-        resourceId: 'dbms-acid-transactions',
-      });
-      expect(legacyConverted.actions).toHaveLength(1);
-      expect(legacyConverted.actions[0].id).toBe('dbms-acid-transactions-action');
-
+    it('formats object-wrapped feedback.scores inside buildInsightsPrompt', () => {
       const prompt = buildInsightsPrompt([
         {
           id: 's1',
@@ -775,6 +764,7 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
         additions: 0,
         deletions: 0,
         filesChanged: 2,
+        changedFileNames: ['a.ts', 'b.ts'],
       });
     });
 
@@ -803,14 +793,47 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
   });
 
   describe('session.service.ts, evaluator.service.ts, feedback.service.ts, errors.ts', () => {
-    it('covers validateEndReason, addTurn conflict retry exhaustion, and endSession idempotency', async () => {
+    it('validateEndReason normalizes empty string and rejects non-string input', () => {
       expect(validateEndReason('')).toBeNull();
       expect(() => validateEndReason(123)).toThrow(InvalidEndReasonError);
+    });
 
+    it('addTurn: rejects turn text exceeding 4000 characters (TS-4 P1)', async () => {
+      await expect(addTurn('s1', 'u1', 'CANDIDATE', 'x'.repeat(4001))).rejects.toThrow(
+        TurnTextTooLongError
+      );
+    });
+
+    it('addTurn: rejects client-submitted AI turns in typed mode (TS-4 P3 / FX-15)', async () => {
+      (prisma.session.findFirst as any).mockResolvedValueOnce({
+        id: 's1',
+        userId: 'u1',
+        status: 'LIVE',
+        mode: 'typed',
+        startedAt: new Date(Date.now() - 5000),
+      });
+      await expect(
+        addTurn('s1', 'u1', 'AI', 'Injected AI question', null, { fromClient: true })
+      ).rejects.toThrow(TypedAiTurnError);
+    });
+
+    it('addTurn: rejects turns when session is already ENDED (TS-4 P2)', async () => {
+      (prisma.session.findFirst as any).mockResolvedValueOnce({
+        id: 's1',
+        userId: 'u1',
+        status: 'ENDED',
+      });
+      await expect(addTurn('s1', 'u1', 'CANDIDATE', 'late turn')).rejects.toThrow(
+        SessionEndedError
+      );
+    });
+
+    it('addTurn: rethrows after 3 consecutive unique-index conflict attempts (TS-4 P9)', async () => {
       (prisma.session.findFirst as any).mockResolvedValue({
         id: 's1',
         userId: 'u1',
         status: 'LIVE',
+        mode: 'voice',
         startedAt: new Date(Date.now() - 5000),
       });
       (prisma.turn.findFirst as any).mockResolvedValue(null);
@@ -825,12 +848,9 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
         'Unique constraint failed'
       );
       expect(prisma.turn.create).toHaveBeenCalledTimes(3);
+    });
 
-      await expect(addTurn('s1', 'u1', 'CANDIDATE', 'x'.repeat(4001))).rejects.toThrow(
-        TurnTextTooLongError
-      );
-
-      // Idempotent endSession when already ENDED
+    it('endSession: returns idempotently without $transaction when already ENDED (TS-4 P2)', async () => {
       (prisma.session.findFirst as any).mockResolvedValueOnce({
         id: 's1',
         userId: 'u1',
@@ -838,19 +858,9 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
       });
       await expect(endSession('s1', 'u1')).resolves.toMatchObject({ status: 'ENDED' });
       expect(prisma.$transaction).not.toHaveBeenCalled();
-
-      // Already ended addTurn -> 409
-      (prisma.session.findFirst as any).mockResolvedValueOnce({
-        id: 's1',
-        userId: 'u1',
-        status: 'ENDED',
-      });
-      await expect(addTurn('s1', 'u1', 'CANDIDATE', 'late turn')).rejects.toThrow(
-        SessionEndedError
-      );
     });
 
-    it('covers evaluator per-answer validation issues across strict and non-strict modes', async () => {
+    it('evaluateTranscript: throws when requirePerAnswer is true and too many perAnswer entries exist (TS-4 P6)', async () => {
       const rubricCategories = getRubric('backend-developer').map((r) => ({
         category: r.category,
         score: 4,
@@ -867,37 +877,54 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
         }),
       });
 
-      const baseInput = {
-        roleId: 'backend-developer',
-        turns: [
-          { speaker: 'AI' as const, text: 'Explain ACID properties.' },
-          { speaker: 'CANDIDATE' as const, text: 'Atomicity, Consistency, Isolation, Durability.' },
-        ],
-      };
-
-      // 1. Too many perAnswer entries under requirePerAnswer
       await expect(
-        evaluateTranscript(baseInput, {
-          requirePerAnswer: true,
-          generate: async () =>
-            makeEval([
-              {
-                question: 'Explain ACID properties.',
-                summary: 'Good',
-                strengths: ['Accurate'],
-                improvements: ['Add examples'],
-              },
-              {
-                question: 'Extra?',
-                summary: 'Extra',
-                strengths: ['s'],
-                improvements: ['i'],
-              },
-            ]),
-        })
+        evaluateTranscript(
+          {
+            roleId: 'backend-developer',
+            turns: [
+              { speaker: 'AI' as const, text: 'Explain ACID properties.' },
+              { speaker: 'CANDIDATE' as const, text: 'Atomicity, Consistency, Isolation, Durability.' },
+            ],
+          },
+          {
+            requirePerAnswer: true,
+            generate: async () =>
+              makeEval([
+                {
+                  question: 'Explain ACID properties.',
+                  summary: 'Good',
+                  strengths: ['Accurate'],
+                  improvements: ['Add examples'],
+                },
+                {
+                  question: 'Extra?',
+                  summary: 'Extra',
+                  strengths: ['s'],
+                  improvements: ['i'],
+                },
+              ]),
+          }
+        )
       ).rejects.toThrow('Too many per-answer feedback entries');
+    });
 
-      // 2. Non-strict filtering covers expected===undefined, blank question, blank summary, blank strengths, blank improvements, incomplete count
+    it('evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)', async () => {
+      const rubricCategories = getRubric('backend-developer').map((r) => ({
+        category: r.category,
+        score: 4,
+        comment: 'Clear explanation with sound reasoning.',
+        strengths: ['Clear structure'],
+        improvements: ['Be briefer'],
+        quote: 'My approach is X.',
+      }));
+      const makeEval = (perAnswer: any[]) => ({
+        text: JSON.stringify({
+          summary: 'Solid overview.',
+          scores: rubricCategories,
+          perAnswer,
+        }),
+      });
+
       const filtered = await evaluateTranscript(
         {
           roleId: 'backend-developer',

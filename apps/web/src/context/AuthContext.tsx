@@ -53,7 +53,7 @@ export interface AuthContextType {
   ) => Promise<{ success: boolean; message?: string; url?: string | null }>;
   refreshIdentities: () => Promise<LinkedIdentity[]>;
   signOut: () => Promise<void>;
-  deleteAccount: () => Promise<{ success: boolean; message?: string }>;
+  deleteAccount: (onDeleted?: () => void) => Promise<{ success: boolean; message?: string }>;
   resetPasswordForEmail: (
     email: string
   ) => Promise<{ success: boolean; message?: string }>;
@@ -81,7 +81,7 @@ const AuthContext = createContext<AuthContextType>({
   linkGitHubIdentity: async () => ({ success: false }),
   refreshIdentities: async () => [],
   signOut: async () => { },
-  deleteAccount: async () => ({ success: false }),
+  deleteAccount: async (_onDeleted) => ({ success: false }),
   resetPasswordForEmail: async () => ({ success: false }),
   updatePassword: async () => ({ success: false }),
   verifyOtp: async () => ({ success: false }),
@@ -673,9 +673,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     }
   };
-  const deleteAccount = async () => {
+  const deleteAccount = async (onDeleted?: () => void) => {
     try {
       const res = await deleteUserAccount();
+
+      // Navigate before signing out, preserving the success message.
+      try {
+        onDeleted?.();
+      } catch (err) {
+        console.error('Post-deletion navigation failed:', err);
+      }
 
       resetSyncState();
 

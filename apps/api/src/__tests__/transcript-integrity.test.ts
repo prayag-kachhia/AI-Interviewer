@@ -6,6 +6,7 @@ import {
   addTurn,
   TurnTextTooLongError,
   SessionEndedError,
+  TypedAiTurnError,
   MAX_TURN_TEXT_LENGTH,
 } from '../services/session.service';
 
@@ -122,6 +123,30 @@ describe('PK-6 — Transcript Integrity Checks (NFR-10)', () => {
       expect(res.status).toBe(409);
       expect(res.body.success).toBe(false);
       expect(prisma.turn.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects client-submitted AI turns in typed mode while still allowing internal server AI turns (FX-15)', async () => {
+      const typedSession = { ...LIVE_SESSION, mode: 'typed' };
+      (prisma.session.findFirst as any).mockResolvedValue(typedSession);
+
+      await expect(
+        addTurn(typedSession.id, AUTH_USER.id, 'AI', 'Forged AI question', null, { fromClient: true })
+      ).rejects.toThrow(TypedAiTurnError);
+      expect(prisma.turn.create).not.toHaveBeenCalled();
+
+      (prisma.turn.create as any).mockResolvedValueOnce({
+        id: 'turn-server-ai',
+        sessionId: typedSession.id,
+        speaker: 'AI',
+        text: 'Server-generated question',
+        timestampSec: 30,
+        turnIndex: 1,
+        createdAt: new Date(),
+      });
+
+      const saved = await addTurn(typedSession.id, AUTH_USER.id, 'AI', 'Server-generated question');
+      expect(saved.id).toBe('turn-server-ai');
+      expect(prisma.turn.create).toHaveBeenCalledTimes(1);
     });
   });
 

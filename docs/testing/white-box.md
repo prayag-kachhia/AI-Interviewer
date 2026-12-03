@@ -1,40 +1,57 @@
 # White-Box Test Design Document (TS-4)
 
-> **Scope:** Basis-path white-box analysis, control-flow graphs (CFGs), cyclomatic complexity ($V(G) = E - N + 2 = P + 1$), independent path mappings, and measured statement/branch coverage after **TS-2**.  
+> **Scope:** Basis-path white-box analysis, control-flow graphs (CFGs), cyclomatic complexity ($V(G) = E - N + 2 = P + 1$), independent path mappings, and measured statement/branch coverage after **TS-2** on `origin/main` (`6e19dae`).  
 > **Measurement Tool:** Vitest `v5.0.2` + `@vitest/coverage-v8@5.0.2` (external `@interview/contracts` measured with `--coverage.allowExternal=true`).
+
+## 0. Reproducible Coverage Commands
+
+With `@vitest/coverage-v8` installed (added by TS-1, `#347`, via `bun run --filter @interview/api test:coverage`), run from `apps/api`:
+
+```bash
+# 1. Core API services coverage (Functions 1–5)
+bun x vitest run src/ --coverage --coverage.provider=v8 --coverage.exclude="src/generated/**" --coverage.exclude="src/__tests__/**" --coverage.reporter=text --coverage.reporter=json-summary --coverage.reporter=json
+
+# 2. Shared @interview/contracts coverage (Function 6: calculateResumeMatchOverallScore)
+bun x vitest run src/__tests__/whitebox-services.test.ts src/__tests__/resume-match.test.ts src/__tests__/contracts.test.ts --coverage --coverage.provider=v8 --coverage.allowExternal=true --coverage.include="**/packages/contracts/src/index.ts" --coverage.reporter=text --coverage.reporter=json
+```
+
+Per-function statement and branch counts below are sliced directly from the generated V8 `coverage/coverage-final.json` (`statementMap` and `branchMap` entries within each function's line range). *(Until TS-1 merges into `main`, `@vitest/coverage-v8@5.0.2` was loaded via `--coverage.customProviderModule` so `package.json` and `bun.lock` remain untouched.)*
+
+---
 
 ## Summary Matrix
 
 | # | Function | Location | $V(G)$ | Basis Paths | Statements Covered | Branches Covered |
 |---|---|---|---:|---:|---:|---:|
-| 1 | `isTransientError` | `apps/api/src/services/job-queue.service.ts:181-201` | 5 | 5 | `100.00%` (`8/8`) | `100.00%` (`19/19`) |
-| 2 | `calculateRateLimitRetryAt` | `apps/api/src/services/job-queue.service.ts:157-170` | 2 | 2 | `100.00%` (`6/6`) | `100.00%` (`6/6`) |
-| 3 | `endSession` | `apps/api/src/services/session.service.ts:310-337` | 3 | 3 | `100.00%` (`5/5`) | `100.00%` (`4/4`) |
-| 4 | `addTurn` | `apps/api/src/services/session.service.ts:237-303` | 9 | 9 | `95.65%` (`22/23`)* | `100.00%` (`19/19`) |
-| 5 | `evaluateTranscript` (result validation) | `apps/api/src/services/evaluator.service.ts:313-434` | 12 | 12 | `100.00%` (`73/73`) | `100.00%` (`65/65`) |
+| 1 | `isTransientError` | `apps/api/src/services/job-queue.service.ts:356-380` | 5 | 5 | `100.00%` (`11/11`) | `100.00%` (`19/19`) |
+| 2 | `calculateRateLimitRetryAt` | `apps/api/src/services/job-queue.service.ts:334-345` | 2 | 2 | `100.00%` (`4/4`) | `100.00%` (`6/6`) |
+| 3 | `endSession` | `apps/api/src/services/session.service.ts:322-349` | 3 | 3 | `100.00%` (`5/5`) | `100.00%` (`4/4`) |
+| 4 | `addTurn` | `apps/api/src/services/session.service.ts:244-315` | 10 | 10 | `96.00%` (`24/25`)* | `100.00%` (`25/25`) |
+| 5 | `evaluateTranscript` (result validation) | `apps/api/src/services/evaluator.service.ts:324-446` | 12 | 12 | `100.00%` (`59/59`) | `100.00%` (`55/55`) |
 | 6 | `calculateResumeMatchOverallScore` | `packages/contracts/src/index.ts:405-467` | 9 | 9 | `100.00%` (`30/30`) | `100.00%` (`17/17`) |
 
-\* In `addTurn`, line 302 (`throw new Error('Failed to record turn after retrying on unique-index conflict')`) is an unreachable TypeScript loop-exhaustion fallback because the final iteration (`attempt === MAX_RETRIES - 1`) rethrows the Prisma error directly on line 298. All `19/19` runtime branches are covered.
+\* In `addTurn`, line 314 (`throw new Error('Failed to record turn after retrying on unique-index conflict')`) is an unreachable TypeScript loop-exhaustion fallback because the final iteration (`attempt === MAX_RETRIES - 1`) rethrows the Prisma error directly on line 310. All `25/25` runtime branches are covered.
 
 ---
 
 ## 1. `isTransientError`
 
-- **Source:** [`apps/api/src/services/job-queue.service.ts`](../../apps/api/src/services/job-queue.service.ts#L181-L201)
-- **Measured Coverage:** Statements `8/8` (`100.00%`), Branches `19/19` (`100.00%`) *(V8 includes compound boolean short-circuits for `??`, `429 || 500..599`, `?:`, regex, and the 8 `.includes()` checks)*
+- **Source:** [`apps/api/src/services/job-queue.service.ts`](../../apps/api/src/services/job-queue.service.ts#L356-L380)
+- **Measured Coverage:** Statements `11/11` (`100.00%`), Branches `19/19` (`100.00%`) *(V8 includes compound boolean short-circuits for `?.`, `??`, `429 || 500..599`, regex, and the 8 `.includes()` checks)*
 
 ### Control-Flow Graph
 
 ```mermaid
 flowchart TD
-  Start(["Start (err)"]) --> D1{"D1: typeof status === 'number'"}
-  D1 -- "True" --> R1["return status === 429 || (status >= 500 && status <= 599)"]
-  R1 --> Exit(["Exit"])
-  D1 -- "False" --> D2{"D2: err instanceof Error"}
-  D2 -- "True" --> S2a["msg = err.message"]
-  D2 -- "False" --> S2b["msg = String(err)"]
-  S2a --> D3{"D3: /\\b(429|5\\d{2})\\b/.test(msg)"}
-  S2b --> D3
+  Start(["Start (err)"]) --> D1{"D1: isMonthlySpendingCapError(err)"}
+  D1 -- "True" --> R0["return false"]
+  R0 --> Exit(["Exit"])
+  D1 -- "False" --> S1["rec = getRecord(err); status = rec?.status ?? rec?.statusCode"]
+  S1 --> D2{"D2: typeof status === 'number'"}
+  D2 -- "True" --> R1["return status === 429 || (status >= 500 && status <= 599)"]
+  R1 --> Exit
+  D2 -- "False" --> S2["msg = getErrorMessage(err)"]
+  S2 --> D3{"D3: /\\b(429|5\\d{2})\\b/.test(msg)"}
   D3 -- "True" --> R2["return true"]
   R2 --> Exit
   D3 -- "False" --> D4{"D4: lower has timeout/aborted/econn*/quota keyword"}
@@ -46,26 +63,26 @@ flowchart TD
 
 ### Cyclomatic Complexity
 
-- Nodes ($N$) = `12`, Edges ($E$) = `15`, Predicate nodes ($P$) = `4` (`D1`, `D2`, `D3`, `D4`)
-- $V(G) = E - N + 2 = 15 - 12 + 2 = 5$
+- Nodes ($N$) = `13`, Edges ($E$) = `16`, Predicate nodes ($P$) = `4` (`D1`, `D2`, `D3`, `D4`)
+- $V(G) = E - N + 2 = 16 - 13 + 2 = 5$
 - $V(G) = P + 1 = 4 + 1 = 5$
 
 ### Independent Paths & Test Mapping
 
 | Path | Node Sequence | Outcome | Exact Test Covering Path |
 |---|---|---|---|
-| **P1** | `Start -> D1(T) -> R1 -> Exit` | Returns `true` (`429`, `500`, `599`) or `false` (`400`, `600`) | `whitebox-services.test.ts` → `classifies transient vs permanent errors across status, statusCode, regex codes, non-Error values, and keywords` |
-| **P2** | `Start -> D1(F) -> D2(F) -> S2b -> D3(T) -> R2 -> Exit` | Non-Error string containing `429`/`503` returns `true` | `whitebox-services.test.ts` → `classifies transient vs permanent errors across status, statusCode, regex codes, non-Error values, and keywords` |
-| **P3** | `Start -> D1(F) -> D2(T) -> S2a -> D3(T) -> R2 -> Exit` | `Error` with `503`/`429` in message returns `true` | `github.test.ts` → `requeues job on temporary Supabase admin API failure (status 503)` |
-| **P4** | `Start -> D1(F) -> D2(T) -> S2a -> D3(F) -> D4(T) -> R3 -> Exit` | `Error` matching transient keywords (`timed out`, `timeout`, `aborted`, `econnreset`, `econnrefused`, `resource_exhausted`, `unavailable`, `deadline_exceeded`) returns `true` | `whitebox-services.test.ts` → `classifies transient vs permanent errors across status, statusCode, regex codes, non-Error values, and keywords` |
-| **P5** | `Start -> D1(F) -> D2(T) -> S2a -> D3(F) -> D4(F) -> R4 -> Exit` | Permanent error (`Invalid JSON schema`, `code 5000`) returns `false` | `whitebox-services.test.ts` → `classifies transient vs permanent errors across status, statusCode, regex codes, non-Error values, and keywords` |
+| **P1** | `Start -> D1(T) -> R0 -> Exit` | Monthly spending-cap `429` / `SPEND_CAP_EXCEEDED` error returns `false` immediately | `job-queue.test.ts` → `detects Gemini API JSON 429 monthly spending-cap errors and excludes them from transient/rate-limit retry` |
+| **P2** | `Start -> D1(F) -> S1 -> D2(T) -> R1 -> Exit` | Numeric status returns `true` (`429`, `500`, `599`) or `false` (`400`, `600`) | `whitebox-services.test.ts` → `isTransientError: classifies numeric HTTP status and statusCode (TS-4 P1)` |
+| **P3** | `Start -> D1(F) -> S1 -> D2(F) -> S2 -> D3(T) -> R2 -> Exit` | Non-Error string or `Error` containing `429`/`503` in message returns `true` | `whitebox-services.test.ts` → `isTransientError: classifies non-Error string values via regex status codes (TS-4 P2)` & `github.test.ts` → `requeues job on temporary Supabase admin API failure (status 503)` |
+| **P4** | `Start -> D1(F) -> S1 -> D2(F) -> S2 -> D3(F) -> D4(T) -> R3 -> Exit` | `Error` matching transient keywords (`timed out`, `timeout`, `aborted`, `econnreset`, `econnrefused`, `resource_exhausted`, `unavailable`, `deadline_exceeded`) returns `true` | `whitebox-services.test.ts` → `isTransientError: classifies Error messages containing transient network/timeout keywords (TS-4 P4)` |
+| **P5** | `Start -> D1(F) -> S1 -> D2(F) -> S2 -> D3(F) -> D4(F) -> R4 -> Exit` | Permanent error (`Invalid JSON schema`, `code 5000`) returns `false` | `whitebox-services.test.ts` → `isTransientError: returns false for permanent Error messages (TS-4 P5)` |
 
 ---
 
 ## 2. `calculateRateLimitRetryAt`
 
-- **Source:** [`apps/api/src/services/job-queue.service.ts`](../../apps/api/src/services/job-queue.service.ts#L157-L170)
-- **Measured Coverage:** Statements `6/6` (`100.00%`), Branches `6/6` (`100.00%`)
+- **Source:** [`apps/api/src/services/job-queue.service.ts`](../../apps/api/src/services/job-queue.service.ts#L334-L345)
+- **Measured Coverage:** Statements `4/4` (`100.00%`), Branches `6/6` (`100.00%`)
 
 ### Control-Flow Graph
 
@@ -75,7 +92,7 @@ flowchart TD
   S1 --> D1{"D1: valid Date resetAt and resetAt.getTime() > nowMs"}
   D1 -- "True" --> R1["return resetAt"]
   R1 --> Exit(["Exit"])
-  D1 -- "False" --> S2["backoff = min(300, 30 * 2^(max(0, attempts - 1))); return nowMs + backoff * 1000"]
+  D1 -- "False" --> S2["return calculateTransientRetryAt(attempts, now)"]
   S2 --> Exit
 ```
 
@@ -89,14 +106,14 @@ flowchart TD
 
 | Path | Node Sequence | Outcome | Exact Test Covering Path |
 |---|---|---|---|
-| **P1** | `Start -> S1 -> D1(T) -> R1 -> Exit` | Returns future `resetAt` timestamp verbatim | `whitebox-services.test.ts` → `calculates rate-limit retry time across future resetAt, invalid/past resetAt, exponential backoff, and 300s cap` & `github.test.ts` → `uses resetAt timestamp when valid and in the future` |
-| **P2** | `Start -> S1 -> D1(F) -> S2 -> Exit` | Falls back to bounded exponential backoff (`30s`, `60s`, `120s`, capped at `300s`) when `resetAt` is `undefined`, invalid `Date`, or in the past | `whitebox-services.test.ts` → `calculates rate-limit retry time across future resetAt, invalid/past resetAt, exponential backoff, and 300s cap` & `github.test.ts` → `caps exponential backoff at 5 minutes (300s)` |
+| **P1** | `Start -> S1 -> D1(T) -> R1 -> Exit` | Returns future `resetAt` timestamp verbatim | `whitebox-services.test.ts` → `calculateRateLimitRetryAt: returns future resetAt timestamp verbatim (TS-4 P1)` & `github.test.ts` → `uses resetAt timestamp when valid and in the future` |
+| **P2** | `Start -> S1 -> D1(F) -> S2 -> Exit` | Falls back to bounded exponential backoff via `calculateTransientRetryAt` (`30s`, `60s`, `120s`, capped at `300s`) when `resetAt` is `undefined`, invalid `Date`, or in the past | `whitebox-services.test.ts` → `calculateRateLimitRetryAt: computes bounded exponential backoff for past/invalid/undefined resetAt and default now (TS-4 P2)` & `github.test.ts` → `caps exponential backoff at 5 minutes (300s)` |
 
 ---
 
 ## 3. `endSession`
 
-- **Source:** [`apps/api/src/services/session.service.ts`](../../apps/api/src/services/session.service.ts#L310-L337)
+- **Source:** [`apps/api/src/services/session.service.ts`](../../apps/api/src/services/session.service.ts#L322-L349)
 - **Measured Coverage:** Statements `5/5` (`100.00%`), Branches `4/4` (`100.00%`)
 
 ### Control-Flow Graph
@@ -125,76 +142,80 @@ flowchart TD
 | Path | Node Sequence | Outcome | Exact Test Covering Path |
 |---|---|---|---|
 | **P1** | `Start -> S1 -> D1(F) -> Err404 -> Exit` | Throws `NotFoundError` (`404`) when missing or owned by another user | `session.test.ts` → `TEST 4: authenticated user can access their own session and turns, while another user gets 404` |
-| **P2** | `Start -> S1 -> D1(T) -> D2(T) -> R1 -> Exit` | Idempotent return without second `$transaction` or duplicate job | `session.test.ts` → `TEST 12: handles duplicate end-session requests idempotently without creating duplicate jobs` & `whitebox-services.test.ts` → `covers validateEndReason, addTurn conflict retry exhaustion, and endSession idempotency` |
-| **P3** | `Start -> S1 -> D1(T) -> D2(F) -> S2 -> Exit` | Atomically marks session `ENDED` (with `endReason` or `null`) and creates pending `session.ended` job | `session.test.ts` → `TEST 9`, `TEST 10`, `TEST 11`, `accepts a valid endReason and records it on the session (K-10, FR-19)`, `allows candidate to decline giving an endReason and stores null (K-10` |
+| **P2** | `Start -> S1 -> D1(T) -> D2(T) -> R1 -> Exit` | Idempotent return without second `$transaction` or duplicate job | `session.test.ts` → `TEST 12: handles duplicate end-session requests idempotently without creating duplicate jobs` & `whitebox-services.test.ts` → `endSession: returns idempotently without $transaction when already ENDED (TS-4 P2)` |
+| **P3** | `Start -> S1 -> D1(T) -> D2(F) -> S2 -> Exit` | Atomically marks session `ENDED` (with `endReason` or `null`) and creates pending `session.ended` job | `session.test.ts` → `TEST 9`, `TEST 10`, `TEST 11`, `accepts a valid endReason and records it on the session (K-10, FR-19)`, `allows candidate to decline giving an endReason and stores null (K-10)` |
 
 ---
 
-## 4. `addTurn` (Turn Validation & Concurrency Retry)
+## 4. `addTurn` (Turn Validation, Typed-Mode Integrity & Concurrency Retry)
 
-- **Source:** [`apps/api/src/services/session.service.ts`](../../apps/api/src/services/session.service.ts#L237-L303)
-- **Measured Coverage:** Statements `22/23` (`95.65%`), Branches `19/19` (`100.00%`)
+- **Source:** [`apps/api/src/services/session.service.ts`](../../apps/api/src/services/session.service.ts#L244-L315)
+- **Measured Coverage:** Statements `24/25` (`96.00%`), Branches `25/25` (`100.00%`)
 
 ### Control-Flow Graph
 
 ```mermaid
 flowchart TD
-  Start(["Start (sessionId, userId, speaker, text, latencyMs)"]) --> D1{"D1: text.length > 4000"}
+  Start(["Start (sessionId, userId, speaker, text, latencyMs, options)"]) --> D1{"D1: text.length > 4000"}
   D1 -- "True" --> ErrLen["throw TurnTextTooLongError (400)"]
   ErrLen --> Exit(["Exit"])
   D1 -- "False" --> S1["session = getOwnedSession(sessionId, userId)"]
   S1 --> D2{"D2: session.status !== 'LIVE'"}
   D2 -- "True" --> ErrEnd["throw SessionEndedError (409)"]
   ErrEnd --> Exit
-  D2 -- "False" --> S2["lastTurn = prisma.turn.findFirst(...)"]
-  S2 --> D3{"D3: lastTurn exists"}
-  D3 -- "False" --> S3["attempt = 0"]
-  D3 -- "True" --> D4{"D4: lastTurn.speaker === speaker"}
-  D4 -- "True" --> W1["console.warn non-alternating speaker"]
-  W1 --> D5{"D5: elapsedSec < lastTurn.timestampSec"}
-  D4 -- "False" --> D5
-  D5 -- "True" --> W2["console.warn out-of-order timestamp"]
+  D2 -- "False" --> D3{"D3: options.fromClient && session.mode === 'typed' && speaker === 'AI'"}
+  D3 -- "True" --> ErrTyped["throw TypedAiTurnError (400)"]
+  ErrTyped --> Exit
+  D3 -- "False" --> S2["elapsedSec = ...; lastTurn = prisma.turn.findFirst(...)"]
+  S2 --> D4{"D4: lastTurn exists"}
+  D4 -- "False" --> S3["attempt = 0"]
+  D4 -- "True" --> D5{"D5: lastTurn.speaker === speaker"}
+  D5 -- "True" --> W1["console.warn non-alternating speaker"]
+  W1 --> D6{"D6: elapsedSec < lastTurn.timestampSec"}
+  D5 -- "False" --> D6
+  D6 -- "True" --> W2["console.warn out-of-order timestamp"]
   W2 --> S3
-  D5 -- "False" --> S3
-  S3 --> D6{"D6: attempt < 3"}
-  D6 -- "False" --> ErrEx["throw retry-exhaustion Error"]
+  D6 -- "False" --> S3
+  S3 --> D7{"D7: attempt < 3"}
+  D7 -- "False" --> ErrEx["throw retry-exhaustion Error"]
   ErrEx --> Exit
-  D6 -- "True" --> D7{"D7: turn.create succeeds"}
-  D7 -- "True" --> RetT["return created Turn"]
+  D7 -- "True" --> D8{"D8: turn.create succeeds"}
+  D8 -- "True" --> RetT["return created Turn"]
   RetT --> Exit
-  D7 -- "False" --> D8{"D8: unique conflict && attempt < 2"}
-  D8 -- "True" --> S5["attempt++"]
-  S5 --> D6
-  D8 -- "False" --> ErrTh["rethrow error"]
+  D8 -- "False" --> D9{"D9: isUniqueIndexConflict && attempt < 2"}
+  D9 -- "True" --> S5["attempt++"]
+  S5 --> D7
+  D9 -- "False" --> ErrTh["rethrow error"]
   ErrTh --> Exit
 ```
 
 ### Cyclomatic Complexity
 
-- Nodes ($N$) = `21`, Edges ($E$) = `28`, Predicate nodes ($P$) = `8` (`D1`–`D8`)
-- $V(G) = E - N + 2 = 28 - 21 + 2 = 9$
-- $V(G) = P + 1 = 8 + 1 = 9$
+- Nodes ($N$) = `23`, Edges ($E$) = `31`, Predicate nodes ($P$) = `9` (`D1`–`D9`)
+- $V(G) = E - N + 2 = 31 - 23 + 2 = 10$
+- $V(G) = P + 1 = 9 + 1 = 10$
 
 ### Independent Paths & Test Mapping
 
 | Path | Condition / Decisions Exercised | Exact Test Covering Path |
 |---|---|---|
-| **P1** | `D1(T)` — Turn text exceeds `4,000` characters | `transcript-integrity.test.ts` → `rejects turn text exceeding 4,000 characters with TurnTextTooLongError in service` |
-| **P2** | `D1(F), D2(T)` — Session already `ENDED` rejects with `409` | `transcript-integrity.test.ts` → `rejects turns for ENDED sessions with SessionEndedError (HTTP 409)` & `session.test.ts` → `TEST 8` |
-| **P3** | `D1(F), D2(F), D3(F), D6(T), D7(T)` — First turn on live session succeeds | `session.test.ts` → `TEST 5: stores a turn for the authenticated user's own live session` |
-| **P4** | `D3(T), D4(F), D5(F), D7(T)` — Normal alternating turn with monotonic timestamp | `transcript-integrity.test.ts` → `does not log warnings on normal alternating turns with monotonic timestamps` |
-| **P5** | `D3(T), D4(T), D5(F), D7(T)` — Non-alternating speaker logs warning and saves turn | `transcript-integrity.test.ts` → `logs a warning when speakers do not alternate, but stores the turn successfully` |
-| **P6** | `D3(T), D4(F), D5(T), D7(T)` — Clock/network jitter (`elapsedSec < lastTurn.timestampSec`) logs warning and saves | `transcript-integrity.test.ts` → `logs a warning when timestamps are non-monotonic due to packet jitter, but stores the turn` |
-| **P7** | `D6(T), D7(F), D8(T) -> retry -> D7(T)` — Transient `P2002` conflict retries and succeeds | `transcript-integrity.test.ts` → `retries when a unique constraint conflict (P2002) occurs and succeeds on the next attempt` |
-| **P8** | `D6(T), D7(F), D8(T) x2 -> D8(F)` — Conflict persists for all 3 attempts (`meta.target` or `P2002`) and rethrows | `whitebox-services.test.ts` → `covers validateEndReason, addTurn conflict retry exhaustion, and endSession idempotency` & `transcript-integrity.test.ts` → `throws when max retries are exhausted under persistent conflicts` |
-| **P9** | `D6(T), D7(F), D8(F)` (attempt 0) — Non-unique DB error fails immediately | `transcript-integrity.test.ts` → `Concurrency retry on unique-index conflict` (rethrow guard) |
+| **P1** | `D1(T)` — Turn text exceeds `4,000` characters | `whitebox-services.test.ts` → `addTurn: rejects turn text exceeding 4000 characters (TS-4 P1)` & `transcript-integrity.test.ts` → `rejects turn text exceeding 4,000 characters with TurnTextTooLongError in service` |
+| **P2** | `D1(F), D2(T)` — Session already `ENDED` rejects with `409` | `whitebox-services.test.ts` → `addTurn: rejects turns when session is already ENDED (TS-4 P2)` & `transcript-integrity.test.ts` → `rejects turns for ENDED sessions with SessionEndedError (HTTP 409)` |
+| **P3** | `D1(F), D2(F), D3(T)` — Client-submitted `'AI'` turn in `'typed'` mode rejects with `TypedAiTurnError` (`FX-15` / `#378`) | `whitebox-services.test.ts` → `addTurn: rejects client-submitted AI turns in typed mode (TS-4 P3 / FX-15)` & `transcript-integrity.test.ts` → `rejects client-submitted AI turns in typed mode while still allowing internal server AI turns (FX-15)` |
+| **P4** | `D1(F), D2(F), D3(F), D4(F), D7(T), D8(T)` — First turn on live session succeeds (no prior turn) | `session.test.ts` → `TEST 5: stores a turn for the authenticated user's own live session` & `transcript-integrity.test.ts` → `rejects client-submitted AI turns in typed mode while still allowing internal server AI turns (FX-15)` |
+| **P5** | `D4(T), D5(F), D6(F), D7(T), D8(T)` — Normal alternating turn with monotonic timestamp | `transcript-integrity.test.ts` → `does not log warnings on normal alternating turns with monotonic timestamps` |
+| **P6** | `D4(T), D5(T), D6(F), D7(T), D8(T)` — Non-alternating speaker logs warning and saves turn | `transcript-integrity.test.ts` → `logs a warning when speakers do not alternate, but stores the turn successfully` |
+| **P7** | `D4(T), D5(F), D6(T), D7(T), D8(T)` — Clock/network jitter (`elapsedSec < lastTurn.timestampSec`) logs warning and saves | `transcript-integrity.test.ts` → `logs a warning when timestamps are non-monotonic due to packet jitter, but stores the turn` |
+| **P8** | `D7(T), D8(F), D9(T) -> D7(T), D8(T)` — Transient `P2002` conflict retries and succeeds | `transcript-integrity.test.ts` → `retries when a unique constraint conflict (P2002) occurs and succeeds on the next attempt` |
+| **P9** | `D7(T), D8(F), D9(T) x2 -> D9(F)` — Conflict persists for all 3 attempts (`meta.target` or `P2002`) and rethrows | `whitebox-services.test.ts` → `addTurn: rethrows after 3 consecutive unique-index conflict attempts (TS-4 P9)` & `transcript-integrity.test.ts` → `throws when max retries are exhausted under persistent conflicts` |
+| **P10** | `D7(F) -> ErrEx -> Exit` — Loop-exhaustion fallback (line 314) | Structurally unreachable static fallback in TypeScript (`attempt === MAX_RETRIES - 1` rethrows on line 310 via `D9(F)`); documented in `24/25` statement count above |
 
 ---
 
 ## 5. `evaluateTranscript` (Evaluator Result & Per-Answer Validation)
 
-- **Source:** [`apps/api/src/services/evaluator.service.ts`](../../apps/api/src/services/evaluator.service.ts#L313-L434)
-- **Measured Coverage:** Statements `73/73` (`100.00%`), Branches `65/65` (`100.00%`); Per-answer validation block (`L360-L425`): Statements `36/36` (`100.00%`), Branches `38/38` (`100.00%`)
+- **Source:** [`apps/api/src/services/evaluator.service.ts`](../../apps/api/src/services/evaluator.service.ts#L324-L446)
+- **Measured Coverage:** Statements `59/59` (`100.00%`), Branches `55/55` (`100.00%`); Per-answer validation block (`L368-L445`): Statements `43/43` (`100.00%`), Branches `42/42` (`100.00%`)
 
 ### Control-Flow Graph
 
@@ -227,18 +248,18 @@ flowchart TD
   ErrItem --> Exit
   D9 -- "False" --> PushI["issues.push(issue)"]
   PushI --> D7
-  D7 -- "False" --> D11{"D11: perAnswer.length < expected.length"}
-  D11 -- "True" --> AddInc["issues.push(Incomplete)"]
-  AddInc --> D12{"D12: issues.length > 0"}
-  D11 -- "False" --> D12
-  D12 -- "True" --> LogW["console.warn issues; set perAnswer = validPerAnswer"]
+  D7 -- "False" --> D10{"D10: perAnswer.length < expected.length"}
+  D10 -- "True" --> AddInc["issues.push(Incomplete)"]
+  AddInc --> D11{"D11: issues.length > 0"}
+  D10 -- "False" --> D11
+  D11 -- "True" --> LogW["console.warn issues; set perAnswer = validPerAnswer"]
   LogW --> RetOk
-  D12 -- "False" --> RetOk
+  D11 -- "False" --> RetOk
 ```
 
 ### Cyclomatic Complexity
 
-- Nodes ($N$) = `24`, Edges ($E$) = `34`, Predicate nodes ($P$) = `11` (`D1`–`D9`, `D11`, `D12`)
+- Nodes ($N$) = `24`, Edges ($E$) = `34`, Predicate nodes ($P$) = `11` (`D1`–`D11`)
 - $V(G) = E - N + 2 = 34 - 24 + 2 = 12$
 - $V(G) = P + 1 = 11 + 1 = 12$
 
@@ -251,11 +272,11 @@ flowchart TD
 | **P3** | `D1(T), D2(T), D3(F)` — Score categories differ from role rubric | `evaluator.test.ts` → `given scores outside 1–5 or a missing category, then it fails` |
 | **P4** | `D3(T), D4(T)` — Missing `perAnswer` when `requirePerAnswer: true` throws | `evaluator.test.ts` → `strictly enforces perAnswer when options.requirePerAnswer is true` |
 | **P5** | `D4(F), D5(F)` — Omitted `perAnswer` allowed when `requirePerAnswer` is `false` (`baseOnly` fallback supported) | `evaluator.test.ts` → `maintains backward compatibility when perAnswer is omitted and requirePerAnswer is false` |
-| **P6** | `D5(T), D6(T)` — Fewer or more `perAnswer` entries than candidate answers when `requirePerAnswer: true` | `whitebox-services.test.ts` → `covers evaluator per-answer validation issues across strict and non-strict modes` |
-| **P7** | `D6(F), D7(T), D8(T), D7(F), D11(F), D12(F)` — All per-answer entries match questions cleanly | `evaluator.test.ts` → `accepts correct question-answer pairing` & `handles multi-turn conversation preserving question-answer pairing and order` |
+| **P6** | `D5(T), D6(T)` — Fewer or more `perAnswer` entries than candidate answers when `requirePerAnswer: true` | `whitebox-services.test.ts` → `evaluateTranscript: throws when requirePerAnswer is true and too many perAnswer entries exist (TS-4 P6)` & `evaluator.test.ts` → `strictly enforces perAnswer when options.requirePerAnswer is true` |
+| **P7** | `D6(F), D7(T), D8(T), D7(F), D10(F), D11(F)` — All per-answer entries match questions cleanly | `evaluator.test.ts` → `accepts correct question-answer pairing` & `handles multi-turn conversation preserving question-answer pairing and order` |
 | **P8** | `D8(F), D9(T)` — Invalid item (`empty question`, `empty summary`, `wrong question`, `null` expected question) throws under `requirePerAnswer: true` | `evaluator.test.ts` → `rejects when a perAnswer entry has an empty question and requirePerAnswer is true`, `rejects a wrong question for an answer when requirePerAnswer is true`, `rejects candidate answer without a preceding interviewer question when requirePerAnswer is true` |
-| **P9** | `D8(F [expected undefined/null, blank fields]), D9(F), D11(T), D12(T)` — Non-strict mode filters invalid entries, records incomplete warning, and preserves valid items | `whitebox-services.test.ts` → `covers evaluator per-answer validation issues across strict and non-strict modes` & `evaluator.test.ts` → `retains valid entries when another entry has a wrong question` |
-| **P10–P12** | Loop repetition variants (`0` iterations / `k >= 2` mixed valid & invalid entries / `D11(F)+D12(T)`) | `evaluator.test.ts` → `retains valid entries when another entry has a wrong question` & `groups consecutive candidate turns into one answer` |
+| **P9** | `D8(F [expected undefined/null, blank fields]), D9(F), D10(T), D11(T)` — Non-strict mode filters invalid entries, records incomplete warning, and preserves valid items | `whitebox-services.test.ts` → `evaluateTranscript: filters invalid per-answer items and records incomplete warnings when requirePerAnswer is false (TS-4 P9)` & `evaluator.test.ts` → `retains valid entries when another entry has a wrong question` |
+| **P10–P12** | Loop repetition variants (`0` iterations / `k >= 2` mixed valid & invalid entries / `D10(F)+D11(T)`) | `evaluator.test.ts` → `retains valid entries when another entry has a wrong question` & `groups consecutive candidate turns into one answer` |
 
 ---
 
@@ -305,12 +326,12 @@ flowchart TD
 
 | Path | Condition Exercised | Exact Test Covering Path |
 |---|---|---|
-| **P1** | `D1(F)` — Non-array input throws `TypeError` | `whitebox-services.test.ts` → `validates all error and clamping branches of calculateResumeMatchOverallScore` |
-| **P2** | `D1(T), D2(T), D3(F)` — Null / non-object item throws `TypeError` | `whitebox-services.test.ts` → `validates all error and clamping branches of calculateResumeMatchOverallScore` |
+| **P1** | `D1(F)` — Non-array input throws `TypeError` | `whitebox-services.test.ts` → `calculateResumeMatchOverallScore: rejects non-array input with TypeError (TS-4 P1)` |
+| **P2** | `D1(T), D2(T), D3(F)` — Null / non-object item throws `TypeError` | `whitebox-services.test.ts` → `calculateResumeMatchOverallScore: rejects null/non-object category item with TypeError (TS-4 P2)` |
 | **P3** | `D3(T), D4(T)` — Duplicate category entry throws `Duplicate category` | `resume-match.test.ts` → `throws when duplicate categories are provided` |
-| **P4** | `D4(F), D5(F)` — `NaN`, `Infinity`, or non-number score throws `TypeError` | `resume-match.test.ts` → `handles invalid or non-finite values safely by throwing` & `whitebox-services.test.ts` |
+| **P4** | `D4(F), D5(F)` — `NaN`, `Infinity`, or non-number score throws `TypeError` | `resume-match.test.ts` → `handles invalid or non-finite values safely by throwing` & `whitebox-services.test.ts` → `calculateResumeMatchOverallScore: validates duplicate, NaN, missing, unexpected, and boundary clamping` |
 | **P5** | `D2(F)` immediately (`[]`) or `D7(F)` — Missing required category throws `Missing required category` | `resume-match.test.ts` → `throws when any required category is missing` |
 | **P6** | `D6(T), D7(T)` — Loops over all 4 expected categories | `resume-match.test.ts` → `correctly computes weighted overall score: 0.40*skills + 0.30*exp + 0.20*kw + 0.10*edu (requirement 11)` |
 | **P7** | `D6(F), D8(T)` — All 4 required categories plus an unknown 5th category throws `Unexpected category` | `resume-match.test.ts` → `throws when an unexpected category is provided` |
 | **P8** | `D8(F)` with in-range & fractional values — Computes exact rounded weighted sum | `resume-match.test.ts` → `rounds fractional weighted scores to the nearest integer (requirement 13)` |
-| **P9** | `D5(T)->S1` clamping `< 0` to `0` and `> 100` to `100` before `D8(F)->Calc` | `resume-match.test.ts` → `correctly clamps out-of-range category scores below 0 and above 100 (requirement 12)` & `whitebox-services.test.ts` |
+| **P9** | `D5(T)->S1` clamping `< 0` to `0` and `> 100` to `100` before `D8(F)->Calc` | `resume-match.test.ts` → `correctly clamps out-of-range category scores below 0 and above 100 (requirement 12)` & `whitebox-services.test.ts` → `calculateResumeMatchOverallScore: validates duplicate, NaN, missing, unexpected, and boundary clamping` |
