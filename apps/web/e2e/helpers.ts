@@ -81,7 +81,8 @@ export async function createCompletedSession(
 
   const createRes = await page.request.post(`${API_BASE_URL}/sessions`, {
     headers,
-    data: { roleId, focus, level, mode: 'typed' },
+    // Seed as voice so POST /turns accepts a synthetic AI prompt (typed mode rejects client AI turns per FX-15).
+    data: { roleId, focus, level, mode: 'voice' },
   });
   expect(createRes.ok()).toBe(true);
   const created = (await createRes.json()) as { data: { id: string } };
