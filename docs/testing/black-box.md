@@ -2,7 +2,7 @@
 
 > **Task ID:** TS-6 (Issue [#352](https://github.com/prayag-kachhia/AI-Interviewer/issues/352))  
 > **Test Suites:** [`apps/api/src/__tests__/black-box.test.ts`](../../apps/api/src/__tests__/black-box.test.ts) (Supertest HTTP endpoints), [`apps/web/src/lib/blackBoxValidation.test.ts`](../../apps/web/src/lib/blackBoxValidation.test.ts) (client sign-up email & password checks)  
-> **Codebase Baseline:** `main` (`e8c7604`)
+> **Codebase Baseline:** `main` (`fe2c460`); first written against `e8c7604` (see §2)
 
 This document specifies black-box equivalence partitions and boundary value test cases (`min − 1`, `min`, nominal, `max`, `max + 1`) derived strictly from the functional requirements (`docs/requirements.md`), shared input specifications (`packages/contracts`), and endpoint contracts, together with actual execution results.
 
@@ -46,12 +46,14 @@ This document specifies black-box equivalence partitions and boundary value test
 | Partition / Boundary | Input | Expected Result |
 |---|---|---|
 | No file (`min − 1`) | Multipart request with no `resume` field | HTTP `400` (`No resume PDF uploaded`) |
-| Unsupported MIME & extension | `resume.txt` (`text/plain`), `cv.png` (`image/png`) | HTTP `400` (`Only PDF files are supported`) |
+| Non-PDF content (no `%PDF-` header) | `resume.txt` (`text/plain`), `cv.png` (`image/png`) | HTTP `400` (`Only PDF files are supported`) |
 | Scanned / textless PDF (`0` extracted chars) | PDF returning empty/whitespace extracted text | HTTP `400` (`Could not extract text...`) |
 | Non-resume PDF document | PDF containing invoice/menu (`looksLikeResume = false`) | HTTP `400` (`This doesn't look like a resume...`) |
-| Valid PDF nominal | `cv.pdf` (`application/pdf` or `application/x-pdf`) with resume text | HTTP `200`, parsed `CandidateProfile` returned |
+| Valid PDF nominal | `cv.pdf` starting with `%PDF-` and holding resume text, sent as `application/pdf` or `application/x-pdf` | HTTP `200`, parsed `CandidateProfile` returned |
 | Exact max size (`max`) | Valid PDF buffer of `5,242,880` bytes (`5 MiB`) | HTTP `200`, analyzed and stored |
-| Over max size (`max + 1`) | PDF buffer of `5,242,881` bytes (`5 MiB + 1 B`) | Spec expects HTTP `413` Payload Too Large (or `400`) |
+| Over max size (`max + 1`) | PDF buffer of `5,242,881` bytes (`5 MiB + 1 B`) | HTTP `413` (`File too large. Maximum allowed size is 5 MB.`) |
+
+*(Since FX-8 (#336) the server decides "is this a PDF" from the file's first bytes (`%PDF-`), not from the MIME type or file extension, so a `.txt` or `.png` is rejected for its content. Uploads are also limited to 5 per user per hour (HTTP `429`); the suite resets that limit before each case so it cannot mask the boundary results.)*
 
 ---
 
@@ -109,7 +111,7 @@ This document specifies black-box equivalence partitions and boundary value test
 
 ### 1.8 Time Limit & Wrap-Up Threshold (`POST /api/sessions/:id/next-question` & `DR-02`)
 
-*(Note: `POST /api/sessions` does not accept a client `timeLimitMin` override; sessions use a fixed `15 min` = `900 s` default duration while `calculatePhaseTiming` supports `15–45 min` per `DR-02`. `/next-question` switches into closing wrap-up mode when `remainingSeconds ≤ 120`.)*
+*(Note: `POST /api/sessions` has no `timeLimitMin` field, so a client cannot change the duration; the server allows `15 min` by default (`SESSION_MAX_DURATION_MINUTES`) plus a `5 min` grace period (`SESSION_GRACE_PERIOD_MINUTES`) before it treats a session as expired, while `calculatePhaseTiming` is checked at the `15` and `45 min` ends of the `DR-02` range. `/next-question` switches into closing wrap-up mode when `remainingSeconds ≤ 120`.)*
 
 | Partition / Boundary | Input | Expected Result |
 |---|---|---|
@@ -123,9 +125,13 @@ This document specifies black-box equivalence partitions and boundary value test
 
 ## 2. Executed Results Table
 
-**Test Run Summary:**
-- `apps/api`: `bunx vitest run src/__tests__/black-box.test.ts` → **26 passed (26)**
-- `apps/web`: `bunx vitest run src/lib/blackBoxValidation.test.ts` → **7 passed (7)**
+**Test Run Summary** (re-run on `main` at `fe2c460` with this suite added):
+- `apps/api`: `npx vitest run src/__tests__/black-box.test.ts --maxWorkers=2` → **26 passed (26)**
+- `apps/web`: `npx vitest run src/lib/blackBoxValidation.test.ts --maxWorkers=2` → **7 passed (7)**
+- Full suites on the same tree: `apps/api` **943 passed, 26 skipped (969)**; `apps/web` **606 passed (606)**; `bun run typecheck` clean.
+- Results table: **54 of 54** case IDs pass.
+
+**Changes since the first run (`e8c7604`):** FX-8 (#336) merged, so BB-RES-09 now expects exactly HTTP `413` (the first run accepted `413` or the old unhandled `500`, and recorded a `500` fail). The test's mocks were also brought up to date: the real `%PDF-` check now runs, the upload rate limit is reset between cases, and the fake transaction supports the session row lock that turn writes use. No other expected value changed.
 
 | Case ID | Input | Expected | Actual | Result |
 |---|---|---|---|---|
@@ -148,7 +154,7 @@ This document specifies black-box equivalence partitions and boundary value test
 | **BB-RES-06** | Valid PDF (`application/pdf`) | HTTP `200` | HTTP `200` (`success: true`) | **Pass** |
 | **BB-RES-07** | Valid PDF (`application/x-pdf`) | HTTP `200` | HTTP `200` (`success: true`) | **Pass** |
 | **BB-RES-08** | PDF exact `5,242,880` bytes (`5 MiB`, `max`) | HTTP `200` | HTTP `200` (`success: true`) | **Pass** |
-| **BB-RES-09** | PDF `5,242,881` bytes (`5 MiB + 1 B`, `max + 1`) | HTTP `413` Payload Too Large | HTTP `500` (`MulterError: LIMIT_FILE_SIZE` unhandled by `errorHandler` on `main`; fixed in [#336 / FX-8](https://github.com/prayag-kachhia/AI-Interviewer/issues/336)) | **Fail** *(known bug `#336`)* |
+| **BB-RES-09** | PDF `5,242,881` bytes (`5 MiB + 1 B`, `max + 1`) | HTTP `413` Payload Too Large | HTTP `413` (`File too large. Maximum allowed size is 5 MB.`); was `500` before [#336 / FX-8](https://github.com/prayag-kachhia/AI-Interviewer/issues/336) | **Pass** |
 | **BB-JD-01** | `POST /sessions` omitted `jobContext` | HTTP `201`, `null` | HTTP `201`, `jobContext: null` | **Pass** |
 | **BB-JD-02** | `POST /sessions` whitespace-only `jobContext` | HTTP `201`, `null` | HTTP `201`, `jobContext: null` | **Pass** |
 | **BB-JD-03** | `POST /sessions` `jobContext` `1` char (`min`) | HTTP `201` | HTTP `201`, stored `"J"` | **Pass** |
