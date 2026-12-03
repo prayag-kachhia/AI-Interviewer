@@ -134,7 +134,7 @@ Checked the repository for D-4 deliverables ([docs/final-sprints.md](../final-sp
 
 ## API Code Coverage Expansion (TS-2)
 
-> Measured with Vitest `v5.0.2` using `@vitest/coverage-v8@5.0.2` against `apps/api` (`origin/main` `6e19dae`, merged cleanly through `c2595c2`).  
+> Measured with Vitest `v5.0.2` using `@vitest/coverage-v8@5.0.2` against `apps/api` (`origin/main` `6e19dae` / `44cadf4`, merged cleanly through `c2595c2`).  
 > Exclusions: `src/generated/**` and `src/__tests__/**`. Four Postgres integration test files (`24` tests gated on `TEST_DATABASE_URL`) were skipped in unit runs; Gemini AI, GitHub HTTP, PDF parsing, and Supabase Auth were mocked cleanly.
 
 ### Reproducible Coverage Commands
@@ -206,7 +206,7 @@ bun x vitest run src/ --coverage --coverage.provider=v8 --coverage.exclude="src/
 
 ### New White-Box Test Suites Added
 
-1. [`apps/api/src/__tests__/whitebox-services.test.ts`](../../apps/api/src/__tests__/whitebox-services.test.ts) (`35` unit tests, structured 1-path-per-test where aligned with TS-4):
+1. [`apps/api/src/__tests__/whitebox-services.test.ts`](../../apps/api/src/__tests__/whitebox-services.test.ts) (`35` unit tests from TS-2, structured 1-path-per-test where aligned with TS-4; TS-4 adds `7` more for the `addTurn` and `endSession` paths from #405, `42` in total, mapped in [white-box.md](white-box.md)):
    - **`pdf.service.ts`**: `isPdfBuffer` `%PDF-` header check, `InvalidPdfError` on non-PDF input, CRLF/page-marker cleaning, empty text handling, and `PDFParse` constructor vs `getText` failure cleanup (`finally { if (parser) ... }`).
    - **`retention.service.ts`**: 30-day cutoff computation with explicit and default `now`.
    - **`job-queue.service.ts`**: `enqueueJob`, 1-path-per-test `calculateRateLimitRetryAt` (future/past/NaN/undefined `resetAt`, backoff & 300s cap), 1-path-per-test `isTransientError` (HTTP status, `statusCode`, regex codes, non-Error values, keyword matching, permanent errors), `processNextJob` (empty queue, success, rate-limit requeue, transient requeue, permanent failure), and `enqueueDailyRetentionPurge` advisory-lock deduping.
