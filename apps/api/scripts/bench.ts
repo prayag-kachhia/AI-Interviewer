@@ -1,9 +1,9 @@
 /**
- * Evaluation benchmark — runs the real evaluator against every fixture 3 times
+ * Evaluation benchmark — runs the real evaluator against every fixture 5 times
  * and reports accuracy (score ranges), p50/p95 latency, and cost per interview.
  *
  * Usage:
- *   bun scripts/bench.ts                 # normal run
+ *   bun scripts/bench.ts                 # normal run (5 runs per fixture)
  *   bun scripts/bench.ts --broken-prompt  # demonstrate regression detection
  *   bun scripts/bench.ts --runs 1         # quick smoke test
  *
@@ -15,7 +15,6 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { GoogleGenAI } from '@google/genai';
 import {
   evaluateTranscript,
   buildEvaluationPrompt,
@@ -25,6 +24,15 @@ import {
   type GenerateResult,
 } from '../src/services/evaluator.service';
 import { loadTranscript, resolveRole } from './evaluate';
+import {
+  generateTextWithFallback,
+  getGeminiFallbackModel,
+} from '../src/services/gemini-client';
+import {
+  formatUtcDate,
+  resolveDateAwareModelPricing,
+  type GeminiPricingTier,
+} from '../src/services/gemini-pricing';
 
 // ── env ─────────────────────────────────────────────────────────────────────
 
@@ -42,7 +50,7 @@ const FIXTURES_DIR = path.resolve(
   '../src/__tests__/fixtures/transcripts'
 );
 const LATENCY_TARGET_MS = 15_000;
-const DEFAULT_RUNS = 3;
+export const DEFAULT_RUNS = 5;
 
 /**
  * Minimum gap between consecutive Gemini calls.
@@ -63,12 +71,17 @@ export interface ModelPricing {
 }
 
 /**
- * Published pricing for supported Gemini Flash models (USD per 1 M tokens, standard paid tier).
- * - gemini-3.8-flash (production default): introductory rates active through 2026-12-31.
+ * Published pricing for supported Gemini text models (USD per 1 M tokens, standard paid tier).
+ * - gemini-4-hydrogen (production default): standard paid tier rates.
+ * - gemini-3.8-flash (fallback): introductory rates active through 2026-12-31.
  * - gemini-3.5-flash: standard paid tier rates.
  * See: https://ai.google.dev/gemini-api/docs/pricing
  */
 export const KNOWN_MODEL_PRICING: Record<string, ModelPricing> = {
+  'gemini-4-hydrogen': {
+    inputCostPer1M: 1.5,
+    outputCostPer1M: 7.5,
+  },
   'gemini-3.8-flash': {
     inputCostPer1M: 0.75,
     outputCostPer1M: 3.75,
@@ -79,58 +92,77 @@ export const KNOWN_MODEL_PRICING: Record<string, ModelPricing> = {
   },
 };
 
-export const DEFAULT_BENCH_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_BENCH_MODEL = 'gemini-4-hydrogen';
 
 /**
  * Resolves model-aware pricing with environment variable overrides.
  */
+function parseNonNegativeBenchRate(val: string | undefined, varName: string): number | undefined {
+  if (val === undefined || val.trim() === '') return undefined;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0) {
+    throw new Error(`Invalid pricing configuration for ${varName}: "${val}". Must be a non-negative finite number.`);
+  }
+  return num;
+}
+
+function parsePositiveBenchExchangeRate(val: string | undefined, varName: string): number | undefined {
+  if (val === undefined || val.trim() === '') return undefined;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) {
+    throw new Error(`Invalid exchange rate configuration for ${varName}: "${val}". Must be a positive finite number.`);
+  }
+  return num;
+}
+
 export function resolveBenchmarkPricing(
   model?: string,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  effectiveDate?: Date | string
 ): {
   model: string;
   inputCostPer1M: number;
   outputCostPer1M: number;
   usdToInr: number;
   isFallback: boolean;
+  effectiveDate: string;
+  pricingTier: GeminiPricingTier;
 } {
   const resolvedModel =
     model?.trim() ||
     env.GEMINI_EVAL_MODEL?.trim() ||
     DEFAULT_BENCH_MODEL;
-  const normalizedModel = resolvedModel.trim();
-  const isKnown = normalizedModel in KNOWN_MODEL_PRICING;
-  const basePricing =
-    KNOWN_MODEL_PRICING[normalizedModel] ?? KNOWN_MODEL_PRICING[DEFAULT_BENCH_MODEL];
+  const normalizedModel = resolvedModel.trim() || DEFAULT_BENCH_MODEL;
 
-  const envInput = env.BENCH_INPUT_COST_USD_PER_1M;
-  const envOutput = env.BENCH_OUTPUT_COST_USD_PER_1M;
-  const envUsdToInr = env.BENCH_USD_TO_INR;
+  const customInput = parseNonNegativeBenchRate(env.BENCH_INPUT_COST_USD_PER_1M, 'BENCH_INPUT_COST_USD_PER_1M');
+  const customOutput = parseNonNegativeBenchRate(env.BENCH_OUTPUT_COST_USD_PER_1M, 'BENCH_OUTPUT_COST_USD_PER_1M');
+  const customUsdToInr = parsePositiveBenchExchangeRate(env.BENCH_USD_TO_INR, 'BENCH_USD_TO_INR');
+  const hasExplicitRates = customInput !== undefined && customOutput !== undefined;
 
-  const hasExplicitRates =
-    envInput !== undefined && envInput !== '' && envOutput !== undefined && envOutput !== '';
+  const direct = resolveDateAwareModelPricing(normalizedModel, {
+    effectiveDate,
+    customInputCostPer1M: customInput,
+    customOutputCostPer1M: customOutput,
+  });
 
-  const inputCostPer1M =
-    envInput !== undefined && envInput !== '' && !Number.isNaN(Number(envInput))
-      ? Number(envInput)
-      : basePricing.inputCostPer1M;
+  const resolved =
+    direct ??
+    resolveDateAwareModelPricing(DEFAULT_BENCH_MODEL, {
+      effectiveDate,
+      customInputCostPer1M: customInput,
+      customOutputCostPer1M: customOutput,
+    })!;
 
-  const outputCostPer1M =
-    envOutput !== undefined && envOutput !== '' && !Number.isNaN(Number(envOutput))
-      ? Number(envOutput)
-      : basePricing.outputCostPer1M;
-
-  const usdToInr =
-    envUsdToInr !== undefined && envUsdToInr !== '' && !Number.isNaN(Number(envUsdToInr))
-      ? Number(envUsdToInr)
-      : 84.0;
+  const usdToInr = customUsdToInr !== undefined ? customUsdToInr : 84.0;
 
   return {
-    model: normalizedModel || DEFAULT_BENCH_MODEL,
-    inputCostPer1M,
-    outputCostPer1M,
+    model: normalizedModel,
+    inputCostPer1M: resolved.inputCostPer1M,
+    outputCostPer1M: resolved.outputCostPer1M,
     usdToInr,
-    isFallback: !isKnown && !hasExplicitRates,
+    isFallback: !direct && !hasExplicitRates,
+    effectiveDate: resolved.effectiveDate || formatUtcDate(new Date()),
+    pricingTier: resolved.pricingTier,
   };
 }
 
@@ -634,8 +666,49 @@ export interface RunResult {
   promptTokens: number;
   outputTokens: number;
   scores: { category: string; score: number }[];
+  modelUsed?: string;
   error?: string;
   fingerprint?: string;
+}
+
+export function calculateRunsBenchmarkCost(
+  runs: RunResult[],
+  defaultModel: string,
+  env: NodeJS.ProcessEnv = process.env,
+  effectiveDate?: Date | string
+): {
+  costUSD: number;
+  costINR: number;
+  monthly100USD: number;
+  monthly100INR: number;
+  modelCounts: Record<string, number>;
+} {
+  const validRuns = runs.filter((r) => !r.error);
+  const modelCounts: Record<string, number> = {};
+  if (validRuns.length === 0) {
+    return { costUSD: 0, costINR: 0, monthly100USD: 0, monthly100INR: 0, modelCounts };
+  }
+
+  let totalCostUSD = 0;
+  let totalCostINR = 0;
+  for (const run of validRuns) {
+    const runModel = run.modelUsed?.trim() || defaultModel;
+    modelCounts[runModel] = (modelCounts[runModel] ?? 0) + 1;
+    const runPricing = resolveBenchmarkPricing(runModel, env, effectiveDate);
+    const { costUSD, costINR } = calculateBenchmarkCost(run.promptTokens, run.outputTokens, runPricing);
+    totalCostUSD += costUSD;
+    totalCostINR += costINR;
+  }
+
+  const costUSD = totalCostUSD / validRuns.length;
+  const costINR = totalCostINR / validRuns.length;
+  return {
+    costUSD,
+    costINR,
+    monthly100USD: costUSD * 100,
+    monthly100INR: costINR * 100,
+    modelCounts,
+  };
 }
 
 export interface FixtureValidationResult {
@@ -1238,6 +1311,7 @@ export async function runWithRetry<T>(
 
 export interface ComputeFixtureFingerprintOptions {
   model: string;
+  fallbackModel?: string;
   prompt: string;
   turns?: TranscriptTurn[];
   expected?: FixtureExpected;
@@ -1245,11 +1319,15 @@ export interface ComputeFixtureFingerprintOptions {
 
 /**
  * Computes a deterministic SHA-256 fingerprint for a fixture evaluation.
- * Invalidates cache whenever the model, evaluator prompt, transcript turns, or expected rubric changes.
+ * Invalidates cache whenever the model, fallback model, evaluator prompt, transcript turns, or expected rubric changes.
  */
 export function computeFixtureFingerprint(options: ComputeFixtureFingerprintOptions): string {
   const hash = createHash('sha256');
   hash.update(options.model);
+  if (options.fallbackModel) {
+    hash.update('::fallback=');
+    hash.update(options.fallbackModel);
+  }
   hash.update('::');
   hash.update(options.prompt);
   if (options.turns) {
@@ -1274,6 +1352,9 @@ export function isValidCachedRun(
   expectedFingerprint?: string
 ): boolean {
   if (!run || run.error || !Array.isArray(run.scores) || run.scores.length === 0) {
+    return false;
+  }
+  if (run.modelUsed !== undefined && (typeof run.modelUsed !== 'string' || !run.modelUsed.trim())) {
     return false;
   }
   if (expectedFingerprint && run.fingerprint !== expectedFingerprint) {
@@ -1462,6 +1543,7 @@ async function main() {
 
     const currentFingerprint = computeFixtureFingerprint({
       model: activeModel,
+      fallbackModel: getGeminiFallbackModel(),
       prompt,
       turns,
       expected,
@@ -1516,31 +1598,24 @@ async function main() {
       const start = performance.now();
 
       try {
-        // Build a Gemini generate function that optionally uses the broken prompt.
+        // Build a Gemini generate function that optionally uses the broken prompt via the shared client.
         const generateFn = brokenPrompt
           ? async (_prompt: string): Promise<GenerateResult> => {
-              const apiKey = process.env.GEMINI_API_KEY?.trim();
-              if (!apiKey) throw new Error('GEMINI_API_KEY is not configured');
-              const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: BENCH_TIMEOUT_MS } });
               const brokenP = buildBrokenPrompt({ roleId: role.id, turns });
-              const response = await ai.models.generateContent({
-                model: process.env.GEMINI_EVAL_MODEL?.trim() ?? 'gemini-3.8-flash',
+              const result = await generateTextWithFallback({
+                service: 'bench-broken-prompt',
+                model: process.env.GEMINI_EVAL_MODEL?.trim() || DEFAULT_BENCH_MODEL,
                 contents: brokenP,
                 config: {
                   responseMimeType: 'application/json',
                   temperature: 0.2,
-                  abortSignal: AbortSignal.timeout(BENCH_TIMEOUT_MS),
                 },
+                timeoutMs: BENCH_TIMEOUT_MS,
               });
               return {
-                text: response.text ?? '',
-                usageMetadata: response.usageMetadata
-                  ? {
-                      promptTokenCount: response.usageMetadata.promptTokenCount,
-                      candidatesTokenCount: response.usageMetadata.candidatesTokenCount,
-                      totalTokenCount: response.usageMetadata.totalTokenCount,
-                    }
-                  : undefined,
+                text: result.text,
+                usageMetadata: result.usageMetadata,
+                modelUsed: result.modelUsed,
               };
             }
           : undefined;
@@ -1561,6 +1636,7 @@ async function main() {
           promptTokens: result.usageMetadata?.promptTokenCount ?? 0,
           outputTokens: result.usageMetadata?.candidatesTokenCount ?? 0,
           scores: result.scores.map((s) => ({ category: s.category, score: s.score })),
+          ...(result.modelUsed ? { modelUsed: result.modelUsed } : {}),
           fingerprint: currentFingerprint,
         };
         runs.push(runResult);
@@ -1722,10 +1798,9 @@ async function main() {
     const avgIn = totalPrompt / n;
     const avgOut = totalOutput / n;
     const pricing = resolveBenchmarkPricing(activeModel);
-    const { costUSD, costINR, monthly100USD, monthly100INR } = calculateBenchmarkCost(
-      avgIn,
-      avgOut,
-      pricing
+    const { costUSD, costINR, monthly100USD, monthly100INR, modelCounts } = calculateRunsBenchmarkCost(
+      allValidRuns,
+      activeModel
     );
 
     if (pricing.isFallback) {
@@ -1733,7 +1808,10 @@ async function main() {
         `  ⚠️  Note: "${pricing.model}" has no published pricing in KNOWN_MODEL_PRICING; using ${DEFAULT_BENCH_MODEL} fallback pricing. Set BENCH_INPUT_COST_USD_PER_1M and BENCH_OUTPUT_COST_USD_PER_1M for custom models.`
       );
     }
-    console.log(`\nCost (${pricing.model}, avg token counts across all runs):`);
+    const modelSummary = Object.entries(modelCounts)
+      .map(([m, count]) => `${m}: ${count}`)
+      .join(', ');
+    console.log(`\nCost (${pricing.model}, avg token counts across all runs; actual models: ${modelSummary}):`);
     console.log(`  Avg prompt tokens  : ${Math.round(avgIn)}`);
     console.log(`  Avg output tokens  : ${Math.round(avgOut)}`);
     console.log(
@@ -1745,8 +1823,9 @@ async function main() {
     console.log(
       `  Pricing used       : input $${pricing.inputCostPer1M}/1 M tok,` +
         ` output $${pricing.outputCostPer1M}/1 M tok` +
-        (pricing.isFallback ? ` (fallback: ${DEFAULT_BENCH_MODEL})` : '') +
-        `,` +
+        ` (tier: ${pricing.pricingTier}, date: ${pricing.effectiveDate}` +
+        (pricing.isFallback ? `, fallback: ${DEFAULT_BENCH_MODEL}` : '') +
+        `),` +
         ` USD→INR ${pricing.usdToInr}`
     );
   }

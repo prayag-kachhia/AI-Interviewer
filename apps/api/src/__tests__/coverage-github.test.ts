@@ -377,7 +377,7 @@ describe('summarizeMeaningfulContributions with the built-in Gemini client', () 
     expect(result.get(contributionSummaryId(c))).toBe(buildFallbackContributionSummary(c));
     expect(mockGenerateContent).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('GEMINI_API_KEY is not configured or is placeholder')
+      expect.stringContaining('GEMINI_API_KEY is not configured')
     );
   });
 
@@ -420,7 +420,7 @@ describe('summarizeMeaningfulContributions with the built-in Gemini client', () 
 
     expect(mockGenerateContent.mock.calls.map(([args]) => args.model)).toEqual([
       'resume-model',
-      'gemini-3.8-flash',
+      'gemini-4-hydrogen',
     ]);
   });
 

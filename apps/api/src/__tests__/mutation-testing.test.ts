@@ -629,7 +629,7 @@ describe('TS-5 Mutation Testing — Targeted Mutant Killers', () => {
       const res = await evaluateTranscript(input);
       expect(generateContentMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          model: 'gemini-3.8-flash',
+          model: 'gemini-4-hydrogen',
           config: expect.objectContaining({ responseMimeType: 'application/json' }),
         }),
       );

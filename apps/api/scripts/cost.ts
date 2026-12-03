@@ -13,7 +13,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { Prisma } from '../src/generated/prisma/client';
-import type { StoredFeedbackUsage } from '../src/services/feedback.service';
+import type { ModelTokenBreakdownEntry, StoredFeedbackUsage } from '../src/services/feedback.service';
+import {
+  formatUtcDate,
+  resolveDateAwareModelPricing,
+  type GeminiPricingTier,
+} from '../src/services/gemini-pricing';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,6 +31,8 @@ export interface PricingConfig {
   inputCostPer1M: number;
   outputCostPer1M: number;
   usdToInr: number;
+  effectiveDate?: string;
+  pricingTier?: GeminiPricingTier;
 }
 
 export interface LiveAudioEstimateConfig {
@@ -41,16 +48,18 @@ export interface LiveAudioEstimateConfig {
 
 /**
  * Published rate card from Google AI Studio / Gemini Developer API:
- * Official documentation: https://ai.google.dev/pricing
+ * Official documentation: https://ai.google.dev/gemini-api/docs/pricing
  */
 export const DEFAULT_PRICING: PricingConfig = {
-  model: 'gemini-3.8-flash',
-  inputCostPer1M: 0.75, // $0.75 / 1M prompt tokens (introductory rate through 2026-12-31)
-  outputCostPer1M: 3.75, // $3.75 / 1M output tokens (includes thinking tokens)
+  model: 'gemini-4-hydrogen',
+  inputCostPer1M: 1.50, // $1.50 / 1M prompt tokens
+  outputCostPer1M: 7.50, // $7.50 / 1M output tokens (includes thinking tokens)
   usdToInr: 84.0, // Benchmark standard conversion rate
+  pricingTier: 'standard',
 };
 
 export const KNOWN_MODEL_PRICING: Record<string, { inputCostPer1M: number; outputCostPer1M: number }> = {
+  'gemini-4-hydrogen': { inputCostPer1M: 1.50, outputCostPer1M: 7.50 },
   'gemini-3.8-flash': { inputCostPer1M: 0.75, outputCostPer1M: 3.75 },
 };
 
@@ -97,33 +106,39 @@ function parsePositiveExchangeRate(val: string | undefined, varName: string): nu
   return num;
 }
 
-export function resolvePricingConfig(env: NodeJS.ProcessEnv = process.env): PricingConfig {
+export function resolvePricingConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  effectiveDate?: Date | string
+): PricingConfig {
   const model = env.GEMINI_EVAL_MODEL?.trim() || DEFAULT_PRICING.model;
 
   const customInputRate = parsePositiveRate(env.BENCH_INPUT_COST_USD_PER_1M, 'BENCH_INPUT_COST_USD_PER_1M');
   const customOutputRate = parsePositiveRate(env.BENCH_OUTPUT_COST_USD_PER_1M, 'BENCH_OUTPUT_COST_USD_PER_1M');
   const customUsdToInr = parsePositiveExchangeRate(env.BENCH_USD_TO_INR, 'BENCH_USD_TO_INR');
 
-  const known = KNOWN_MODEL_PRICING[model];
-  if (!known) {
-    if (customInputRate === undefined || customOutputRate === undefined) {
-      throw new Error(
-        `Unsupported pricing model "${model}": no verified rate card available. ` +
-        `Provide custom rates via BENCH_INPUT_COST_USD_PER_1M and BENCH_OUTPUT_COST_USD_PER_1M, ` +
-        `or use supported model: ${Object.keys(KNOWN_MODEL_PRICING).join(', ')}`
-      );
-    }
+  const resolved = resolveDateAwareModelPricing(model, {
+    effectiveDate,
+    customInputCostPer1M: customInputRate,
+    customOutputCostPer1M: customOutputRate,
+  });
+
+  if (!resolved) {
+    throw new Error(
+      `Unsupported pricing model "${model}": no verified rate card available. ` +
+      `Provide custom rates via BENCH_INPUT_COST_USD_PER_1M and BENCH_OUTPUT_COST_USD_PER_1M, ` +
+      `or use supported model: ${Object.keys(KNOWN_MODEL_PRICING).join(', ')}`
+    );
   }
 
-  const inputCostPer1M = customInputRate !== undefined ? customInputRate : known!.inputCostPer1M;
-  const outputCostPer1M = customOutputRate !== undefined ? customOutputRate : known!.outputCostPer1M;
   const usdToInr = customUsdToInr !== undefined ? customUsdToInr : DEFAULT_PRICING.usdToInr;
 
   return {
-    model,
-    inputCostPer1M,
-    outputCostPer1M,
+    model: resolved.model,
+    inputCostPer1M: resolved.inputCostPer1M,
+    outputCostPer1M: resolved.outputCostPer1M,
     usdToInr,
+    effectiveDate: resolved.effectiveDate,
+    pricingTier: resolved.pricingTier,
   };
 }
 
@@ -179,6 +194,8 @@ export interface InterviewCostSummary {
     outputTokens: number;
     candidatesTokens?: number;
     thoughtsTokens?: number;
+    model?: string;
+    isEstimatedModel: boolean;
     costUSD: number;
     costINR: number;
   };
@@ -188,6 +205,9 @@ export interface InterviewCostSummary {
     candidatesTokens?: number;
     thoughtsTokens?: number;
     callCount: number;
+    model?: string;
+    modelBreakdown?: Record<string, ModelTokenBreakdownEntry>;
+    isEstimatedModel: boolean;
     costUSD: number;
     costINR: number;
   };
@@ -197,6 +217,7 @@ export interface InterviewCostSummary {
     totalTokens: number;
     candidatesTokens?: number;
     thoughtsTokens?: number;
+    isEstimatedModel: boolean;
     costUSD: number;
     costINR: number;
   };
@@ -207,23 +228,112 @@ export interface InterviewCostSummary {
   isWithinProposedCeiling: boolean;
 }
 
+function priceModelTokens(
+  promptTokens: number,
+  outputTokens: number,
+  model: string | undefined,
+  fallbackPricing: PricingConfig,
+  effectiveDate?: Date | string
+): { costUSD: number; costINR: number; isEstimatedModel: boolean } {
+  if (model) {
+    const resolved = resolveDateAwareModelPricing(model, { effectiveDate });
+    if (resolved) {
+      return {
+        ...calculateTokenCost(promptTokens, outputTokens, {
+          ...fallbackPricing,
+          model: resolved.model,
+          inputCostPer1M: resolved.inputCostPer1M,
+          outputCostPer1M: resolved.outputCostPer1M,
+        }),
+        isEstimatedModel: false,
+      };
+    }
+  }
+  return {
+    ...calculateTokenCost(promptTokens, outputTokens, fallbackPricing),
+    isEstimatedModel: true,
+  };
+}
+
 export function calculateInterviewCost(
   usage: StoredFeedbackUsage | null | undefined,
   pricing: PricingConfig = DEFAULT_PRICING,
-  audioConfig: LiveAudioEstimateConfig = DEFAULT_LIVE_AUDIO_CONFIG
+  audioConfig: LiveAudioEstimateConfig = DEFAULT_LIVE_AUDIO_CONFIG,
+  options: { effectiveDate?: Date | string } = {}
 ): InterviewCostSummary {
+  const effectiveDate = options.effectiveDate ?? pricing.effectiveDate;
+
   const evalPrompt = usage?.evaluator?.promptTokens ?? 0;
   const evalOutput = usage?.evaluator?.outputTokens ?? 0;
   const evalThoughts = usage?.evaluator?.thoughtsTokens;
   const evalCandidates = usage?.evaluator?.candidatesTokens ?? (evalThoughts !== undefined ? evalOutput - evalThoughts : undefined);
-  const evalCost = calculateTokenCost(evalPrompt, evalOutput, pricing);
+  const evalModel = usage?.evaluator?.model;
+  let evalCostUSD = 0;
+  let evalCostINR = 0;
+  let evalIsEstimated = false;
+  const evalBreakdown = usage?.evaluator?.modelBreakdown;
+  if (evalBreakdown && Object.keys(evalBreakdown).length > 0) {
+    let attributedPrompt = 0;
+    let attributedOutput = 0;
+    for (const [modelName, entry] of Object.entries(evalBreakdown)) {
+      attributedPrompt += entry.promptTokens;
+      attributedOutput += entry.outputTokens;
+      const part = priceModelTokens(entry.promptTokens, entry.outputTokens, modelName, pricing, effectiveDate);
+      evalCostUSD += part.costUSD;
+      evalCostINR += part.costINR;
+      if (part.isEstimatedModel) evalIsEstimated = true;
+    }
+    const residualPrompt = Math.max(0, evalPrompt - attributedPrompt);
+    const residualOutput = Math.max(0, evalOutput - attributedOutput);
+    if (residualPrompt > 0 || residualOutput > 0) {
+      const residualCost = calculateTokenCost(residualPrompt, residualOutput, pricing);
+      evalCostUSD += residualCost.costUSD;
+      evalCostINR += residualCost.costINR;
+      evalIsEstimated = true;
+    }
+  } else {
+    const evalCostResult = priceModelTokens(evalPrompt, evalOutput, evalModel, pricing, effectiveDate);
+    evalCostUSD = evalCostResult.costUSD;
+    evalCostINR = evalCostResult.costINR;
+    evalIsEstimated = evalCostResult.isEstimatedModel;
+  }
 
   const nqPrompt = usage?.nextQuestion?.promptTokens ?? 0;
   const nqOutput = usage?.nextQuestion?.outputTokens ?? 0;
   const nqThoughts = usage?.nextQuestion?.thoughtsTokens;
   const nqCandidates = usage?.nextQuestion?.candidatesTokens ?? (nqThoughts !== undefined ? nqOutput - nqThoughts : undefined);
   const nqCallCount = usage?.nextQuestion?.callCount ?? 0;
-  const nqCost = calculateTokenCost(nqPrompt, nqOutput, pricing);
+  const nqModel = usage?.nextQuestion?.model;
+  const nqBreakdown = usage?.nextQuestion?.modelBreakdown;
+
+  let nqCostUSD = 0;
+  let nqCostINR = 0;
+  let nqIsEstimated = false;
+  if (nqBreakdown && Object.keys(nqBreakdown).length > 0) {
+    let attributedPrompt = 0;
+    let attributedOutput = 0;
+    for (const [modelName, entry] of Object.entries(nqBreakdown)) {
+      attributedPrompt += entry.promptTokens;
+      attributedOutput += entry.outputTokens;
+      const part = priceModelTokens(entry.promptTokens, entry.outputTokens, modelName, pricing, effectiveDate);
+      nqCostUSD += part.costUSD;
+      nqCostINR += part.costINR;
+      if (part.isEstimatedModel) nqIsEstimated = true;
+    }
+    const residualPrompt = Math.max(0, nqPrompt - attributedPrompt);
+    const residualOutput = Math.max(0, nqOutput - attributedOutput);
+    if (residualPrompt > 0 || residualOutput > 0) {
+      const residualCost = calculateTokenCost(residualPrompt, residualOutput, pricing);
+      nqCostUSD += residualCost.costUSD;
+      nqCostINR += residualCost.costINR;
+      nqIsEstimated = true;
+    }
+  } else {
+    const nqRes = priceModelTokens(nqPrompt, nqOutput, nqModel, pricing, effectiveDate);
+    nqCostUSD = nqRes.costUSD;
+    nqCostINR = nqRes.costINR;
+    nqIsEstimated = nqRes.isEstimatedModel;
+  }
 
   const textTotalPrompt = evalPrompt + nqPrompt;
   const textTotalOutput = evalOutput + nqOutput;
@@ -233,12 +343,14 @@ export function calculateInterviewCost(
   const totalCandidates = evalCandidates !== undefined || nqCandidates !== undefined
     ? (evalCandidates ?? (evalOutput - (evalThoughts ?? 0))) + (nqCandidates ?? (nqOutput - (nqThoughts ?? 0)))
     : undefined;
-  const textCost = calculateTokenCost(textTotalPrompt, textTotalOutput, pricing);
+  const textCostUSD = evalCostUSD + nqCostUSD;
+  const textCostINR = evalCostINR + nqCostINR;
+  const textIsEstimated = evalIsEstimated || nqIsEstimated;
 
   const liveAudio = calculateLiveAudioEstimate(audioConfig, pricing.usdToInr);
 
-  const grandTotalUSD = textCost.costUSD + liveAudio.totalCostUSD;
-  const grandTotalINR = textCost.costINR + liveAudio.totalCostINR;
+  const grandTotalUSD = textCostUSD + liveAudio.totalCostUSD;
+  const grandTotalINR = textCostINR + liveAudio.totalCostINR;
   const proposedCeilingINR = 25.0; // Proposed budget ceiling for OI-2 / NFR-16
 
   return {
@@ -246,21 +358,31 @@ export function calculateInterviewCost(
       promptTokens: evalPrompt,
       outputTokens: evalOutput,
       ...(evalThoughts !== undefined ? { thoughtsTokens: evalThoughts, candidatesTokens: evalCandidates } : {}),
-      ...evalCost,
+      ...(evalModel ? { model: evalModel } : {}),
+      ...(evalBreakdown ? { modelBreakdown: evalBreakdown } : {}),
+      isEstimatedModel: evalIsEstimated,
+      costUSD: evalCostUSD,
+      costINR: evalCostINR,
     },
     nextQuestion: {
       promptTokens: nqPrompt,
       outputTokens: nqOutput,
       callCount: nqCallCount,
       ...(nqThoughts !== undefined ? { thoughtsTokens: nqThoughts, candidatesTokens: nqCandidates } : {}),
-      ...nqCost,
+      ...(nqModel ? { model: nqModel } : {}),
+      ...(nqBreakdown ? { modelBreakdown: nqBreakdown } : {}),
+      isEstimatedModel: nqIsEstimated,
+      costUSD: nqCostUSD,
+      costINR: nqCostINR,
     },
     textTotal: {
       promptTokens: textTotalPrompt,
       outputTokens: textTotalOutput,
       totalTokens: textTotalPrompt + textTotalOutput,
       ...(totalThoughts !== undefined ? { thoughtsTokens: totalThoughts, candidatesTokens: totalCandidates } : {}),
-      ...textCost,
+      isEstimatedModel: textIsEstimated,
+      costUSD: textCostUSD,
+      costINR: textCostINR,
     },
     liveAudioEstimate: liveAudio,
     grandTotalUSD,
@@ -268,6 +390,38 @@ export function calculateInterviewCost(
     proposedCeilingINR,
     isWithinProposedCeiling: grandTotalINR <= proposedCeilingINR,
   };
+}
+
+function isNonEmptyModelName(val: unknown): val is string {
+  return typeof val === 'string' && val.trim().length > 0;
+}
+
+function isValidModelBreakdown(mb: unknown): boolean {
+  if (mb === undefined) return true;
+  if (!mb || typeof mb !== 'object' || Array.isArray(mb)) return false;
+
+  for (const [modelKey, entry] of Object.entries(mb as Record<string, unknown>)) {
+    if (!isNonEmptyModelName(modelKey)) return false;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const e = entry as Record<string, unknown>;
+    if (
+      typeof e.promptTokens !== 'number' ||
+      !Number.isFinite(e.promptTokens) ||
+      e.promptTokens < 0 ||
+      typeof e.outputTokens !== 'number' ||
+      !Number.isFinite(e.outputTokens) ||
+      e.outputTokens < 0
+    ) {
+      return false;
+    }
+    if (
+      e.callCount !== undefined &&
+      (typeof e.callCount !== 'number' || !Number.isFinite(e.callCount) || e.callCount < 0)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function isValidStoredUsage(u: unknown): u is StoredFeedbackUsage {
@@ -336,6 +490,12 @@ export function isValidStoredUsage(u: unknown): u is StoredFeedbackUsage {
   ) {
     return false;
   }
+  if (obj.evaluator.model !== undefined && !isNonEmptyModelName(obj.evaluator.model)) {
+    return false;
+  }
+  if (!isValidModelBreakdown(obj.evaluator.modelBreakdown)) {
+    return false;
+  }
 
   // Nested nextQuestion must be present with valid token counts and callCount
   if (
@@ -371,8 +531,48 @@ export function isValidStoredUsage(u: unknown): u is StoredFeedbackUsage {
   ) {
     return false;
   }
+  if (obj.nextQuestion.model !== undefined && !isNonEmptyModelName(obj.nextQuestion.model)) {
+    return false;
+  }
+  if (!isValidModelBreakdown(obj.nextQuestion.modelBreakdown)) {
+    return false;
+  }
 
   return true;
+}
+
+function accumulateModelBucket(
+  buckets: Record<string, ModelTokenBreakdownEntry>,
+  modelName: string,
+  promptTokens: number,
+  outputTokens: number,
+  callCount?: number
+) {
+  const key = modelName.trim();
+  const existing = buckets[key] ?? { promptTokens: 0, outputTokens: 0, ...(callCount !== undefined ? { callCount: 0 } : {}) };
+  buckets[key] = {
+    promptTokens: existing.promptTokens + promptTokens,
+    outputTokens: existing.outputTokens + outputTokens,
+    ...(callCount !== undefined ? { callCount: (existing.callCount ?? 0) + callCount } : {}),
+  };
+}
+
+function buildAveragedBreakdown(
+  buckets: Record<string, ModelTokenBreakdownEntry>,
+  recordCount: number
+): Record<string, ModelTokenBreakdownEntry> | undefined {
+  const keys = Object.keys(buckets);
+  if (keys.length === 0) return undefined;
+  const averaged: Record<string, ModelTokenBreakdownEntry> = {};
+  for (const key of keys) {
+    const entry = buckets[key];
+    averaged[key] = {
+      promptTokens: entry.promptTokens / recordCount,
+      outputTokens: entry.outputTokens / recordCount,
+      ...(entry.callCount !== undefined ? { callCount: entry.callCount / recordCount } : {}),
+    };
+  }
+  return averaged;
 }
 
 export function aggregateFeedbackUsage(records: Array<{ usage: unknown }>): {
@@ -405,6 +605,9 @@ export function aggregateFeedbackUsage(records: Array<{ usage: unknown }>): {
     };
   }
 
+  const evalModelBuckets: Record<string, ModelTokenBreakdownEntry> = {};
+  const nqModelBuckets: Record<string, ModelTokenBreakdownEntry> = {};
+
   const sum = validRecords.reduce(
     (acc, cur) => {
       acc.evalPrompt += cur.evaluator!.promptTokens;
@@ -412,11 +615,27 @@ export function aggregateFeedbackUsage(records: Array<{ usage: unknown }>): {
       acc.evalThoughts += cur.evaluator!.thoughtsTokens ?? 0;
       acc.evalCandidates += cur.evaluator!.candidatesTokens ?? (cur.evaluator!.outputTokens - (cur.evaluator!.thoughtsTokens ?? 0));
 
+      if (cur.evaluator!.modelBreakdown && Object.keys(cur.evaluator!.modelBreakdown).length > 0) {
+        for (const [m, entry] of Object.entries(cur.evaluator!.modelBreakdown)) {
+          accumulateModelBucket(evalModelBuckets, m, entry.promptTokens, entry.outputTokens, entry.callCount);
+        }
+      } else if (cur.evaluator!.model) {
+        accumulateModelBucket(evalModelBuckets, cur.evaluator!.model, cur.evaluator!.promptTokens, cur.evaluator!.outputTokens, 1);
+      }
+
       acc.nqPrompt += cur.nextQuestion!.promptTokens;
       acc.nqOutput += cur.nextQuestion!.outputTokens;
       acc.nqThoughts += cur.nextQuestion!.thoughtsTokens ?? 0;
       acc.nqCandidates += cur.nextQuestion!.candidatesTokens ?? (cur.nextQuestion!.outputTokens - (cur.nextQuestion!.thoughtsTokens ?? 0));
       acc.nqCalls += cur.nextQuestion!.callCount;
+
+      if (cur.nextQuestion!.modelBreakdown && Object.keys(cur.nextQuestion!.modelBreakdown).length > 0) {
+        for (const [m, entry] of Object.entries(cur.nextQuestion!.modelBreakdown)) {
+          accumulateModelBucket(nqModelBuckets, m, entry.promptTokens, entry.outputTokens, entry.callCount);
+        }
+      } else if (cur.nextQuestion!.model) {
+        accumulateModelBucket(nqModelBuckets, cur.nextQuestion!.model, cur.nextQuestion!.promptTokens, cur.nextQuestion!.outputTokens, cur.nextQuestion!.callCount);
+      }
 
       if (cur.evaluator?.thoughtsTokens !== undefined || cur.nextQuestion?.thoughtsTokens !== undefined || cur.thoughtsTokens !== undefined) {
         acc.hasThoughts = true;
@@ -449,6 +668,11 @@ export function aggregateFeedbackUsage(records: Array<{ usage: unknown }>): {
   const avgNqCandidates = Math.round(sum.nqCandidates / n);
   const avgNqCalls = Math.round((sum.nqCalls / n) * 10) / 10;
 
+  const avgEvalBreakdown = buildAveragedBreakdown(evalModelBuckets, n);
+  const avgNqBreakdown = buildAveragedBreakdown(nqModelBuckets, n);
+  const evalSingleModel = avgEvalBreakdown && Object.keys(avgEvalBreakdown).length === 1 ? Object.keys(avgEvalBreakdown)[0] : undefined;
+  const nqSingleModel = avgNqBreakdown && Object.keys(avgNqBreakdown).length === 1 ? Object.keys(avgNqBreakdown)[0] : undefined;
+
   const totalPrompt = avgEvalPrompt + avgNqPrompt;
   const totalOutput = avgEvalOutput + avgNqOutput;
   const totalThoughts = avgEvalThoughts + avgNqThoughts;
@@ -466,6 +690,8 @@ export function aggregateFeedbackUsage(records: Array<{ usage: unknown }>): {
         outputTokens: avgEvalOutput,
         totalTokens: avgEvalPrompt + avgEvalOutput,
         ...(sum.hasThoughts ? { thoughtsTokens: avgEvalThoughts, candidatesTokens: avgEvalCandidates } : {}),
+        ...(evalSingleModel ? { model: evalSingleModel } : {}),
+        ...(avgEvalBreakdown ? { modelBreakdown: avgEvalBreakdown } : {}),
       },
       nextQuestion: {
         promptTokens: avgNqPrompt,
@@ -473,6 +699,8 @@ export function aggregateFeedbackUsage(records: Array<{ usage: unknown }>): {
         totalTokens: avgNqPrompt + avgNqOutput,
         callCount: Math.round(avgNqCalls),
         ...(sum.hasThoughts ? { thoughtsTokens: avgNqThoughts, candidatesTokens: avgNqCandidates } : {}),
+        ...(nqSingleModel ? { model: nqSingleModel } : {}),
+        ...(avgNqBreakdown ? { modelBreakdown: avgNqBreakdown } : {}),
       },
     },
     excludedCount,
@@ -517,7 +745,8 @@ async function main() {
   console.log('  AI INTERVIEWER — GEMINI COST PER INTERVIEW (NFR-16 / S-8)');
   console.log('═'.repeat(80));
   console.log(`Configured Text Model : ${pricing.model}`);
-  console.log(`Rates Source          : Official Published Rate Card (https://ai.google.dev/pricing)`);
+  console.log(`Effective Pricing Date: ${pricing.effectiveDate ?? formatUtcDate(new Date())} (tier: ${pricing.pricingTier ?? 'standard'})`);
+  console.log(`Rates Source          : Official Published Rate Card (https://ai.google.dev/gemini-api/docs/pricing)`);
   console.log(`Prompt / Output Rate  : $${pricing.inputCostPer1M.toFixed(2)} / $${pricing.outputCostPer1M.toFixed(2)} per 1M tokens`);
   console.log(`USD to INR Exchange   : ₹${pricing.usdToInr.toFixed(2)}`);
   if (args.limit) {
@@ -619,6 +848,9 @@ async function main() {
   console.log(`      Cost : $${cost.nextQuestion.costUSD.toFixed(6)}  (₹${cost.nextQuestion.costINR.toFixed(4)})`);
   console.log(`  ──────────────────────────────────────────────────────────────────────────────`);
   console.log(`  Subtotal LLM Text Cost              : $${cost.textTotal.costUSD.toFixed(6)}  (₹${cost.textTotal.costINR.toFixed(4)})`);
+  if (cost.textTotal.isEstimatedModel) {
+    console.log(`  Note                                : [ESTIMATED MODEL ATTRIBUTION] Legacy/unattributed records priced at ${pricing.model}.`);
+  }
 
   console.log('\n' + '─'.repeat(80));
   console.log('2. PROJECTED 15-MINUTE GEMINI LIVE AUDIO (gemini-3.8-live)');

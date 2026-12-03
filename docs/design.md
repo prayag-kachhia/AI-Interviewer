@@ -97,7 +97,7 @@ flowchart TB
 | **Database** | PostgreSQL on Supabase | ACID persistence with Prisma 7 (`pg` adapter), cascade deletions, turn uniqueness, and `FOR UPDATE SKIP LOCKED` job locking. |
 | **Worker Process** | `worker.ts` (in-process on Cloud Run) | Asynchronous consumer for `session.ended`, `session.sweep`, `insights.refresh`, `retention.purge`, and `github.analyze` jobs ([ADR-0013](adr/0013-job-queue.md), [ADR-0015](adr/0015-scale-to-zero.md)). |
 | **Live Speech** | Gemini 3.8 Live | Full-duplex real-time voice streaming with server-locked `systemInstruction` and instant barge-in cancellation. |
-| **Batch LLM** | Gemini 3.8 Flash | Resume extraction, resume-match grading (`FR-34`), fallback/typed next question, rubric evaluation (`60 s` timeout), and topic insights. |
+| **Batch LLM** | Gemini 3.8 Flash | Resume extraction, resume-match grading (`FR-34`), fallback/typed next question, rubric evaluation (`60 s` timeout), and topic insights. Text features can run on Gemini 4 Hydrogen with a Gemini 3.8 Flash fallback (FX-20, #400), but production pins `gemini-3.8-flash` until the five-run consistency check passes. |
 | **GitHub Integration** | `github.service.ts` + GitHub REST API | Verifies GitHub OAuth identity via Supabase Admin API and fetches external merged/public PR contributions for `FR-10`. |
 
 ---

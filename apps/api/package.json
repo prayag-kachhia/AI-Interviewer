@@ -25,7 +25,7 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "@google/genai": "^2.24.0",
+    "@google/genai": "2.24.0",
     "@interview/contracts": "workspace:*",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",

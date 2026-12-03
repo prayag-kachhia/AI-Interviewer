@@ -269,13 +269,13 @@ Measured on the final tree: `main` after TS-2 (#384), TS-4 (#385), TS-6 (#387), 
 
 | Package | Statements | Branches | Functions | Lines | Tests |
 |---|---|---|---|---|---|
-| `@interview/api` | **100%** (2324/2324) | **99.66%** (2053/2060) | **100%** (338/338) | **100%** (2222/2222) | 1,138 passed, 26 skipped (database) |
+| `@interview/api` | **100%** (2397/2397) | **99.43%** (2129/2141) | **100%** (350/350) | **100%** (2294/2294) | 1,174 passed, 26 skipped (database) |
 | `@interview/web` | **98.19%** (3965/4038) | **89.99%** (2967/3297) | **99.74%** (769/771) | **99.65%** (3769/3782) | 782 passed |
 
 Every function analysed in [`white-box.md`](white-box.md) is at 100% of statements and branches.
 
 ### What raised it on 3 Dec
-- **API:** TS-2's white-box suites (#384, #385) plus 12 new `apps/api/src/__tests__/coverage-*.test.ts` files covering the worker loop and start-up, `db.ts`, route guards and input errors, middleware, the GitHub, heuristic, insights, briefing, interviewer, Gemini, evaluator, session, feedback and job-queue error paths.
+- **API:** TS-2's white-box suites (#384, #385) plus 13 new `apps/api/src/__tests__/coverage-*.test.ts` files covering the worker loop and start-up, `db.ts`, route guards and input errors, middleware, the GitHub, heuristic, insights, briefing, interviewer, Gemini, evaluator, session, feedback and job-queue error paths.
 - **Web:** TS-3's hook, `lib/` and context tests (#410) plus new `*.coverage.test.tsx` files (31 files) covering the sign-in, verify-email and reset-password screens, the dashboard upload, profile export, charts, the interview-room hook and both voice adapters, the guide, results, history and admin screens, and app start-up.
 
 ### Statements excluded on 3 Dec (code that can never run)
@@ -287,7 +287,8 @@ Each is marked in place with a one-line, commented `/* v8 ignore … -- @preserv
 | `apps/api/src/services/session.service.ts:440` | `throw` after the turn-retry loop | Unreachable: the last attempt rethrows inside the loop (white-box path P10, infeasible). |
 | `apps/api/src/services/resume-match.service.ts` | "Missing required category" check | Defensive: the schema's category enum plus the exactly-4-unique check above it already guarantee every category. |
 
-### API branch arms still open (7, all unreachable)
+### API branch arms still open (12)
+The API figures above include FX-20's Gemini client and pricing code (PR #400, merged on 3 Dec), measured after that merge. Five of the 12 open arms are in that new code and are not yet covered; the other 7 are unreachable:
 - `admin.service.ts:126`: the `?? 0` sits inside `if (dailyMap.has(dayKey))`, and every key starts at 0.
 - `resume-match.keywords.ts:225`: frequent terms skip any token already in the skill set, so they never repeat a skill.
 - `routes/resume-match.ts:61`: the `'Invalid job description'` fallback; Zod issue messages are never empty.

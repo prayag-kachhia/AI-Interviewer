@@ -1,7 +1,13 @@
-import { GoogleGenAI } from '@google/genai';
 import { getResumeAnalysisPrompt } from '../prompts/resume.prompt';
 import { CandidateProfile } from '@interview/contracts';
 import { extractResumeHeuristically, isResumeHeuristically } from './heuristic.service';
+import {
+  DEFAULT_GEMINI_TEXT_MODEL,
+  generateTextWithFallback,
+  isPlaceholderGeminiApiKey,
+} from './gemini-client';
+
+export const RESUME_ANALYSIS_TIMEOUT_MS = 22_000;
 
 export interface AnalyzeResumeResult {
   profile: CandidateProfile;
@@ -12,20 +18,18 @@ export interface AnalyzeResumeResult {
 export const analyzeResumeWithAI = async (extractedText: string): Promise<AnalyzeResumeResult> => {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
-  // If apiKey is missing or the default placeholder "AIzaSy...", use heuristic analysis directly
-  const isPlaceholderKey = !apiKey || apiKey === 'AIzaSy...' || (apiKey.startsWith('AIzaSy...') && apiKey.length < 20);
-
-  if (!isPlaceholderKey) {
+  // If apiKey is missing or a placeholder like "AIzaSy...", use heuristic analysis directly
+  if (!isPlaceholderGeminiApiKey(apiKey)) {
     try {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 20_000 } });
-      const result = await ai.models.generateContent({
-        // gemini-1.5-flash was retired, so every call failed and silently fell back to the
-        // heuristic parser. Pinned to a current model; override with GEMINI_RESUME_MODEL.
-        model: process.env.GEMINI_RESUME_MODEL?.trim() || 'gemini-3.8-flash',
+      const result = await generateTextWithFallback({
+        service: 'gemini-resume',
+        model: process.env.GEMINI_RESUME_MODEL?.trim() || DEFAULT_GEMINI_TEXT_MODEL,
         contents: getResumeAnalysisPrompt(extractedText),
         config: { responseMimeType: 'application/json' },
+        timeoutMs: RESUME_ANALYSIS_TIMEOUT_MS,
+        apiKey,
       });
-      const responseText = result.text ?? '';
+      const responseText = result.text;
       
       // Validate Gemini's JSON with CandidateProfile contract
       const raw = JSON.parse(responseText);

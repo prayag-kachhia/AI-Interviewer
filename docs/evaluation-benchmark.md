@@ -29,6 +29,7 @@ bun scripts/evaluate.ts src/__tests__/fixtures/transcripts/backend-basic.json --
 
 Each fixture is scored with the rubric of the role named in its `*.expected.json` file
 (`rubrics.ts`, via `getRubric`). The model is `GEMINI_EVAL_MODEL`, otherwise `gemini-3.8-flash`.
+Text features can run on Gemini 4 Hydrogen with a Gemini 3.8 Flash fallback (FX-20, #400), but production pins `gemini-3.8-flash` until the five-run consistency check passes.
 
 ### Rate limits and timeouts
 
@@ -386,6 +387,20 @@ The 5-run benchmark was executed using `bun --cwd apps/api scripts/bench.ts --ru
 #### Live-site verification
 
 Live-site verification: **PENDING** — Post-merge smoke verification of end-to-end background evaluation on the deployed live site (`ai-interviewer-it314.web.app`) is pending staging/production deployment.
+
+### Live benchmark status for Gemini 4 Hydrogen (FX-20)
+
+- **Status:** Preliminary live comparison completed on 2026-12-03. Five-run consistency validation remains outstanding.
+- **Scope:** 22 common transcript fixtures, with one successful evaluation per fixture per model. Four additional Hydrogen fixtures (`backend-developer-average`, `data-analyst-strong`, `off-topic`, `tech-stack-java`) were excluded because they were absent from the Flash cache.
+- **Gemini 4 Hydrogen:** Average estimated cost per evaluation: **$0.013758**; average latency: **18,881 ms**; expected-score checks passed: **21/22**.
+- **Gemini 3.8 Flash:** Average estimated cost per evaluation: **$0.005701**; average latency: **36,063 ms**; expected-score checks passed: **22/22**.
+- **Comparison:** Hydrogen was approximately **47.7% faster** and **2.41× more expensive** per evaluation in this sample.
+- **Cost limitation:** These are estimates based on recorded prompt/output tokens and configured model pricing, not complete end-to-end interview costs. Failed primary-attempt token usage is not captured in the successful-run cache.
+- **Consistency limitation:** One run per fixture is insufficient to establish five-run consistency. The existing S-7 benchmark results are separate and unchanged.
+- **Reproducible command (run with a valid `GEMINI_API_KEY` in `apps/api/.env` or environment):**
+  ```bash
+  bun --cwd apps/api scripts/bench.ts --runs 5
+  ```
 
 ---
 

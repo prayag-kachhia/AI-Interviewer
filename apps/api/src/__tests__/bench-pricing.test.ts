@@ -4,6 +4,8 @@ import { existsSync, unlinkSync } from 'node:fs';
 import {
   resolveBenchmarkPricing,
   calculateBenchmarkCost,
+  calculateRunsBenchmarkCost,
+  DEFAULT_RUNS,
   checkTechnologyParity,
   evaluateTechnologyIndependence,
   evaluateDifficultyAwareness,
@@ -28,8 +30,17 @@ import {
 
 describe('Benchmark Pricing & Cost Calculation', () => {
   describe('resolveBenchmarkPricing', () => {
-    it('resolves gemini-3.8-flash pricing by default', () => {
+    it('resolves gemini-4-hydrogen pricing by default', () => {
       const pricing = resolveBenchmarkPricing(undefined, {});
+      expect(pricing.model).toBe('gemini-4-hydrogen');
+      expect(pricing.inputCostPer1M).toBe(1.5);
+      expect(pricing.outputCostPer1M).toBe(7.5);
+      expect(pricing.usdToInr).toBe(84.0);
+      expect(pricing.isFallback).toBe(false);
+    });
+
+    it('resolves gemini-3.8-flash pricing when selected', () => {
+      const pricing = resolveBenchmarkPricing('gemini-3.8-flash', {});
       expect(pricing.model).toBe('gemini-3.8-flash');
       expect(pricing.inputCostPer1M).toBe(0.75);
       expect(pricing.outputCostPer1M).toBe(3.75);
@@ -56,10 +67,12 @@ describe('Benchmark Pricing & Cost Calculation', () => {
       expect(pricing.isFallback).toBe(false);
     });
 
-    it('flags fallback pricing for unknown model IDs without explicit overrides', () => {
+    it('flags fallback pricing for unknown model IDs without explicit overrides (uses Hydrogen default, not Flash)', () => {
       const pricing = resolveBenchmarkPricing('unknown-model-xyz', {});
       expect(pricing.model).toBe('unknown-model-xyz');
       expect(pricing.isFallback).toBe(true);
+      expect(pricing.inputCostPer1M).toBe(KNOWN_MODEL_PRICING['gemini-4-hydrogen'].inputCostPer1M);
+      expect(pricing.outputCostPer1M).toBe(KNOWN_MODEL_PRICING['gemini-4-hydrogen'].outputCostPer1M);
       expect(pricing.inputCostPer1M).toBe(KNOWN_MODEL_PRICING[DEFAULT_BENCH_MODEL].inputCostPer1M);
       expect(pricing.outputCostPer1M).toBe(KNOWN_MODEL_PRICING[DEFAULT_BENCH_MODEL].outputCostPer1M);
     });
@@ -90,6 +103,76 @@ describe('Benchmark Pricing & Cost Calculation', () => {
         BENCH_USD_TO_INR: '86.5',
       });
       expect(pricing.usdToInr).toBe(86.5);
+    });
+
+    it('resolves date-aware Flash rates immediately before and on 2027-01-01', () => {
+      const before = resolveBenchmarkPricing('gemini-3.8-flash', {}, '2026-12-31T23:59:59Z');
+      expect(before.inputCostPer1M).toBe(0.75);
+      expect(before.outputCostPer1M).toBe(3.75);
+      expect(before.pricingTier).toBe('introductory');
+
+      const onCutoff = resolveBenchmarkPricing('gemini-3.8-flash', {}, '2027-01-01T00:00:00Z');
+      expect(onCutoff.inputCostPer1M).toBe(1.5);
+      expect(onCutoff.outputCostPer1M).toBe(7.5);
+      expect(onCutoff.pricingTier).toBe('standard');
+    });
+
+    it('rejects negative, non-finite, or malformed custom pricing environment values', () => {
+      expect(() =>
+        resolveBenchmarkPricing('gemini-4-hydrogen', { BENCH_INPUT_COST_USD_PER_1M: '-1' })
+      ).toThrow(/Invalid pricing configuration for BENCH_INPUT_COST_USD_PER_1M/);
+      expect(() =>
+        resolveBenchmarkPricing('gemini-4-hydrogen', { BENCH_OUTPUT_COST_USD_PER_1M: 'abc' })
+      ).toThrow(/Invalid pricing configuration for BENCH_OUTPUT_COST_USD_PER_1M/);
+      expect(() =>
+        resolveBenchmarkPricing('gemini-4-hydrogen', { BENCH_USD_TO_INR: '0' })
+      ).toThrow(/Invalid exchange rate configuration for BENCH_USD_TO_INR/);
+      expect(() =>
+        resolveBenchmarkPricing('gemini-4-hydrogen', { BENCH_USD_TO_INR: 'Infinity' })
+      ).toThrow(/Invalid exchange rate configuration for BENCH_USD_TO_INR/);
+    });
+  });
+
+  describe('FX-20 Benchmark Model Attribution, Cache Invalidation & Default Runs', () => {
+    it('sets DEFAULT_RUNS to 5 to meet the five-run consistency baseline', () => {
+      expect(DEFAULT_RUNS).toBe(5);
+    });
+
+    it('prices mixed Hydrogen and Flash fallback benchmark runs using each run actual model', () => {
+      const runs: RunResult[] = [
+        { wallMs: 1000, promptTokens: 1000, outputTokens: 500, scores: [], modelUsed: 'gemini-4-hydrogen' },
+        { wallMs: 900, promptTokens: 1000, outputTokens: 500, scores: [], modelUsed: 'gemini-3.8-flash' },
+      ];
+      const cost = calculateRunsBenchmarkCost(runs, 'gemini-4-hydrogen', {}, '2026-12-15T00:00:00Z');
+      // Run 1 (Hydrogen): (1000*1.5 + 500*7.5)/1M = 0.00525
+      // Run 2 (Flash):    (1000*0.75 + 500*3.75)/1M = 0.002625
+      // Avg: (0.00525 + 0.002625) / 2 = 0.0039375
+      expect(cost.costUSD).toBeCloseTo(0.0039375, 7);
+      expect(cost.modelCounts).toEqual({ 'gemini-4-hydrogen': 1, 'gemini-3.8-flash': 1 });
+    });
+
+    it('invalidates cache fingerprint when fallbackModel changes and rejects invalid cached modelUsed', () => {
+      const fp1 = computeFixtureFingerprint({
+        model: 'gemini-4-hydrogen',
+        fallbackModel: 'gemini-3.8-flash',
+        prompt: 'p',
+      });
+      const fp2 = computeFixtureFingerprint({
+        model: 'gemini-4-hydrogen',
+        fallbackModel: 'gemini-3.5-flash',
+        prompt: 'p',
+      });
+      expect(fp1).not.toBe(fp2);
+
+      expect(
+        isValidCachedRun({
+          wallMs: 500,
+          promptTokens: 100,
+          outputTokens: 50,
+          scores: [{ category: 'Problem Solving & Algorithms', score: 4 }],
+          modelUsed: '   ',
+        })
+      ).toBe(false);
     });
   });
 
