@@ -395,8 +395,8 @@ Spoken response latency is the time from the end of the candidate's speech to th
 |---|:---:|:---:|:---:|---|
 | **Google Chrome** (v131+) | [PASS] Playwright | [PASS] Verified | Full Support | Reference development and production platform. All features functional. |
 | **Microsoft Edge** (v131+) | Not Configured | [PASS] Verified | Full Support | Chromium engine; supports Gemini Live and Web Speech fallback. |
-| **Mozilla Firefox** (v132+) | Not Configured | [PARTIAL] Verified | Voice & Typed Only | Gemini Live and typed modes work. Web Speech fallback unsupported (SpeechRecognition API not implemented in Firefox). Formal manual execution log unrecorded. |
-| **Apple Safari** (v18+) | Not Configured | [PARTIAL] Verified | Voice & Typed Only | Gemini Live functional. Web Audio autoplay policies require explicit candidate click; Web Speech API has platform limitations. Formal manual execution log unrecorded. |
+| **Mozilla Firefox** (v132+) | Configured (`firefox` project), not run in CI | [PARTIAL] Verified | Voice & Typed Only | Gemini Live and typed modes work. Web Speech fallback unsupported (SpeechRecognition API not implemented in Firefox). Formal manual execution log unrecorded. |
+| **Apple Safari** (v18+) | Configured (`webkit` project), not run in CI | [PARTIAL] Verified | Voice & Typed Only | Gemini Live functional. Web Audio autoplay policies require explicit candidate click; Web Speech API has platform limitations. Formal manual execution log unrecorded. |
 
 ---
 
@@ -481,11 +481,9 @@ During earlier exploratory testing on live preview and staging deployments, cont
 
 *Assessment: These observations reflect historical staging behavior under active development. The underlying root causes were not definitively confirmed, and subsequent fixes have not been formally retested in production. System performance and feedback generation require ongoing monitoring on live deployments.*
 
-### 12.4 Non-Fatal Test Warnings in CI
-The verified CI logs contain several expected non-fatal warnings:
-- **Canvas Context Warning:** `Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package` emitted by jsdom during chart rendering. Handled cleanly without test impact.
-- **Intentional Test Errors:** Stderr logs displaying `[AI Service] Gemini resume analysis failed; using the heuristic parser instead` and `DB transaction aborted` are deliberate negative-path unit tests verifying resilience.
-- **Duplicate React Key Warning:** Stderr warning in `InterviewRoom.test.tsx` concerning key `turn-saved`. Recommended for component key cleanup in subsequent maintenance.
+### 12.4 Non-Fatal Test Warnings
+In the run on `c40d80a`, the only warning printed was:
+- **Canvas Context Warning:** `Not implemented: HTMLCanvasElement's getContext() method: without installing the canvas npm package`, emitted by jsdom during chart rendering in the web suite. No test fails because of it.
 
 ---
 
