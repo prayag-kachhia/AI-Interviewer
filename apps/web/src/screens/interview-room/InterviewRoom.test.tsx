@@ -193,6 +193,40 @@ test('confirming closes dialog immediately so error banner is visible when endin
 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach server');
+  expect(screen.getByRole('button', { name: 'Retry ending' })).toBeInTheDocument();
+});
+
+test('shows Retry ending when /end fails and preserves selected endReason on retry (FX-10)', async () => {
+  const session = makeSession();
+  vi.mocked(api.getSession).mockResolvedValueOnce(session);
+  vi.mocked(api.endSession)
+    .mockRejectedValueOnce({
+      response: { data: { message: 'Temporary server error' } },
+    })
+    .mockResolvedValueOnce({
+      success: true,
+      data: {
+        ...session.data,
+        status: 'ENDED',
+        endedAt: new Date().toISOString(),
+        endReason: 'need_to_stop',
+      },
+    });
+  renderRoom('sess-123');
+
+  fireEvent.click(await screen.findByRole('button', { name: 'End Interview' }));
+  fireEvent.click(screen.getByLabelText('Need to stop'));
+  fireEvent.click(screen.getByRole('button', { name: /Yes, End Interview/ }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Temporary server error');
+  const retryBtn = screen.getByRole('button', { name: 'Retry ending' });
+  fireEvent.click(retryBtn);
+
+  await waitFor(() => {
+    expect(api.endSession).toHaveBeenCalledTimes(2);
+    expect(api.endSession).toHaveBeenNthCalledWith(2, 'sess-123', 'need_to_stop');
+    expect(screen.getByText('Feedback page')).toBeInTheDocument();
+  });
 });
 
 test('confirming ends interview and navigates to feedback on success', async () => {
@@ -257,6 +291,67 @@ test('auto-ends interview once when countdown reaches zero', async () => {
   await waitFor(() => {
     expect(api.endSession).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Feedback page')).toBeInTheDocument();
+  });
+});
+
+test('retries auto-end with short backoff when /end fails and shows Retry ending meanwhile (FX-10)', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const expired = new Date(Date.now() - (DEFAULT_TIME_LIMIT_MIN * 60 + 5) * 1000).toISOString();
+    const session = makeSession(expired);
+    vi.mocked(api.getSession).mockResolvedValueOnce(session);
+    vi.mocked(api.endSession)
+      .mockRejectedValueOnce(new Error('Network glitch'))
+      .mockResolvedValueOnce({
+        success: true,
+        data: { ...session.data, status: 'ENDED', endedAt: new Date().toISOString() },
+      });
+
+    renderRoom('sess-123');
+
+    expect(await screen.findByRole('button', { name: 'Retry ending' })).toBeInTheDocument();
+    expect(api.endSession).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    await waitFor(() => {
+      expect(api.endSession).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Feedback page')).toBeInTheDocument();
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('shows "not found" only when loading session returns 404 (FX-10)', async () => {
+  vi.mocked(api.getSession).mockRejectedValueOnce({
+    response: { status: 404, data: { message: 'Resource not found' } },
+  });
+
+  renderRoom('sess-404');
+
+  expect(await screen.findByText('Interview session not found or inaccessible.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+});
+
+test('shows retryable error instead of "not found" on network/server failure when loading session (FX-10)', async () => {
+  const session = makeSession();
+  vi.mocked(api.getSession)
+    .mockRejectedValueOnce(new Error('Network Error'))
+    .mockResolvedValueOnce(session);
+
+  renderRoom('sess-123');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Network Error');
+  expect(screen.queryByText('Interview session not found or inaccessible.')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+  await waitFor(() => {
+    expect(api.getSession).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'End Interview' })).toBeInTheDocument();
   });
 });
 
@@ -427,7 +522,7 @@ describe('InterviewRoom voice transport wiring (VI-8, #141)', () => {
 
     const browser = mockState.browserInstances[0];
     expect(screen.getByText(/switched to browser speech fallback/i)).toBeInTheDocument();
-    await waitFor(() => expect(api.postNextQuestion).toHaveBeenCalledWith('s1'));
+    await waitFor(() => expect(api.postNextQuestion).toHaveBeenCalledWith('s1', expect.any(Number)));
     expect(api.postNextQuestion).toHaveBeenCalledTimes(1);
     expect(browser.speakAiQuestion).toHaveBeenCalledWith('Tell me about your Redis caching layer.');
     expect(api.postTurn).not.toHaveBeenCalledWith('s1', 'AI', expect.any(String));
@@ -797,9 +892,9 @@ describe('InterviewRoom voice transport wiring (VI-8, #141)', () => {
       // Header indicates typed mode
       expect(await screen.findByText(/typed mode/i)).toBeInTheDocument();
 
-      // Automatically requested opening question
+      // Automatically requested opening question with remaining seconds
       await waitFor(() => {
-        expect(api.postNextQuestion).toHaveBeenCalledWith('typed-sess-1');
+        expect(api.postNextQuestion).toHaveBeenCalledWith('typed-sess-1', expect.any(Number));
         expect(
           screen.getByText('"Welcome to your typed interview. Describe your experience with Node.js."')
         ).toBeInTheDocument();
@@ -882,7 +977,7 @@ describe('InterviewRoom voice transport wiring (VI-8, #141)', () => {
           'CANDIDATE',
           'TypeScript provides static typing and early error detection.'
         );
-        expect(api.postNextQuestion).toHaveBeenCalledWith('typed-sess-2');
+        expect(api.postNextQuestion).toHaveBeenCalledWith('typed-sess-2', expect.any(Number));
       });
 
       // Next question arrives and is displayed
@@ -980,6 +1075,75 @@ describe('InterviewRoom voice transport wiring (VI-8, #141)', () => {
         expect(api.endSession).toHaveBeenCalledWith('typed-end');
         expect(screen.getByText('Feedback page')).toBeInTheDocument();
       });
+    });
+
+    it('passes remainingSeconds under 2 minutes to request wrap-up in typed mode (FX-5, #333)', async () => {
+      const startedAt = new Date(Date.now() - (13 * 60 + 30) * 1000).toISOString();
+      vi.mocked(api.getSession).mockResolvedValueOnce({
+        success: true,
+        data: {
+          id: 'typed-wrapup',
+          userId: 'usr-1',
+          role: 'software-engineer',
+          mode: 'typed',
+          status: 'LIVE',
+          startedAt,
+          endedAt: null,
+          turns: [
+            {
+              id: 'turn-1',
+              sessionId: 'typed-wrapup',
+              speaker: 'AI',
+              text: 'How would you scale this service?',
+              turnIndex: 1,
+              timestampSec: 600,
+              createdAt: startedAt,
+            },
+          ],
+        },
+      });
+
+      vi.mocked(api.postTurn).mockResolvedValueOnce({
+        success: true,
+        data: {
+          id: 'turn-2',
+          sessionId: 'typed-wrapup',
+          speaker: 'CANDIDATE',
+          text: 'Add horizontal read replicas and a distributed cache.',
+          turnIndex: 2,
+          timestampSec: 810,
+          createdAt: new Date().toISOString(),
+        },
+      });
+
+      vi.mocked(api.postNextQuestion).mockResolvedValueOnce({
+        success: true,
+        data: {
+          id: 'turn-3',
+          sessionId: 'typed-wrapup',
+          speaker: 'AI',
+          text: 'Before we wrap up, what single tradeoff worries you most?',
+          turnIndex: 3,
+          timestampSec: 811,
+          createdAt: new Date().toISOString(),
+        },
+      });
+
+      renderRoom('typed-wrapup');
+
+      const textarea = await screen.findByRole('textbox', { name: /Type your interview answer/i });
+      fireEvent.change(textarea, {
+        target: { value: 'Add horizontal read replicas and a distributed cache.' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Submit Answer/i }));
+
+      await waitFor(() => {
+        expect(api.postNextQuestion).toHaveBeenCalledTimes(1);
+      });
+      const [calledSessionId, remainingSec] = vi.mocked(api.postNextQuestion).mock.calls[0];
+      expect(calledSessionId).toBe('typed-wrapup');
+      expect(remainingSec).toBeGreaterThan(0);
+      expect(remainingSec).toBeLessThanOrEqual(120);
     });
   });
 

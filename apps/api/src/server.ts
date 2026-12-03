@@ -1,5 +1,6 @@
 import express, { Express, NextFunction, Request, Response } from 'express';
 import cors from 'cors';
+import multer from 'multer';
 import authRoutes from './routes/auth';
 import resumeRoutes from './routes/resume';
 import resumeMatchRoutes from './routes/resume-match';
@@ -51,6 +52,17 @@ export function errorHandler(
 ): void {
   if (err instanceof AppError) {
     res.status(err.status).json({ success: false, message: err.message });
+    return;
+  }
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({
+        success: false,
+        message: 'File too large. Maximum allowed size is 5 MB.',
+      });
+      return;
+    }
+    res.status(400).json({ success: false, message: err.message });
     return;
   }
   const status =

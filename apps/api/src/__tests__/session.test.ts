@@ -708,7 +708,7 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
     });
   });
 
-  describe('POST /api/sessions/:id/turns & GET /api/sessions/:id/turns (LS4)', () => {
+  describe('POST /api/sessions/:id/turns (LS4)', () => {
     // TEST 5: turn can be stored for own live session
     it('TEST 5: stores a turn for the authenticated user\'s own live session', async () => {
       const startedAt = new Date(Date.now() - 30_000); // session live for ~30s
@@ -743,7 +743,7 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
     });
 
     // TEST 6: turn from another user's session is rejected
-    it('TEST 6: rejects posting or listing turns for another user\'s session with 404', async () => {
+    it('TEST 6: rejects posting turns or fetching another user\'s session with 404', async () => {
       (prisma.session.findFirst as any).mockResolvedValueOnce(null);
 
       const res = await request(app)
@@ -755,10 +755,10 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
       expect(prisma.turn.create).not.toHaveBeenCalled();
 
       (prisma.session.findFirst as any).mockResolvedValueOnce(null);
-      const getTurnsRes = await request(app)
-        .get('/api/sessions/not-mine/turns')
+      const getSessionRes = await request(app)
+        .get('/api/sessions/not-mine')
         .set('Authorization', authHeader());
-      expect(getTurnsRes.status).toBe(404);
+      expect(getSessionRes.status).toBe(404);
     });
 
     // TEST 7: server assigns the timestamp

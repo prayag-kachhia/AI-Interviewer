@@ -59,6 +59,17 @@ export function useAuthForm() {
   }, [location.search, location.hash]);
 
   useEffect(() => {
+    if (location.state?.mode) {
+      setMode(location.state.mode);
+    }
+
+    if (location.state?.message) {
+      setSuccessMsg(location.state.message);
+      setError('');
+    }
+  }, [location.state]);
+
+  useEffect(() => {
     if (user) navigate(homeAfterSignIn());
   }, [user, navigate]);
 
