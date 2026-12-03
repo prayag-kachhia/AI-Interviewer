@@ -39,6 +39,7 @@ vi.mock('../db', () => ({
       create: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
+      deleteMany: vi.fn(),
     },
     $transaction: vi.fn(),
     $executeRaw: vi.fn(),
@@ -120,11 +121,16 @@ describe('White-Box Unit Tests — Worker, Routes & Middleware (TS-2)', () => {
 
   describe('worker.ts', () => {
     it('dispatches retention.purge and rejects unknown job types in handleJob', async () => {
-      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
       (prisma.session.deleteMany as any).mockResolvedValue({ count: 5 });
+      (prisma.job.deleteMany as any).mockResolvedValue({ count: 2 });
 
       await handleJob({ id: 'j-ret', type: 'retention.purge', payload: {} } as any);
       expect(prisma.session.deleteMany).toHaveBeenCalledTimes(1);
+      expect(prisma.job.deleteMany).toHaveBeenCalledTimes(1);
+      expect(logSpy).toHaveBeenCalledWith(
+        '[retention] purged 5 expired sessions and 2 completed jobs'
+      );
 
       await expect(
         handleJob({ id: 'j-bad', type: 'unknown.type', payload: {} } as any)

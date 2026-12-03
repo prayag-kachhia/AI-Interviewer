@@ -793,6 +793,20 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
   });
 
   describe('session.service.ts, evaluator.service.ts, feedback.service.ts, errors.ts', () => {
+    // addTurn runs inside prisma.$transaction and locks the session row with
+    // SELECT ... FOR UPDATE ($queryRaw). The mocked client stands in for the transaction
+    // client. vi.clearAllMocks() keeps implementations and queued once-values, so reset the
+    // mocks these tests depend on to keep stubs from earlier tests from leaking in.
+    beforeEach(() => {
+      (prisma.session.findFirst as any).mockReset();
+      (prisma.$queryRaw as any).mockReset();
+      (prisma.$transaction as any).mockReset().mockImplementation(async (fn: any) => fn(prisma));
+    });
+
+    const lockSessionRow = (row: Record<string, unknown>) => {
+      (prisma.$queryRaw as any).mockResolvedValue([row]);
+    };
+
     it('validateEndReason normalizes empty string and rejects non-string input', () => {
       expect(validateEndReason('')).toBeNull();
       expect(() => validateEndReason(123)).toThrow(InvalidEndReasonError);
@@ -805,7 +819,7 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
     });
 
     it('addTurn: rejects client-submitted AI turns in typed mode (TS-4 P3 / FX-15)', async () => {
-      (prisma.session.findFirst as any).mockResolvedValueOnce({
+      lockSessionRow({
         id: 's1',
         userId: 'u1',
         status: 'LIVE',
@@ -818,10 +832,12 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
     });
 
     it('addTurn: rejects turns when session is already ENDED (TS-4 P2)', async () => {
-      (prisma.session.findFirst as any).mockResolvedValueOnce({
+      lockSessionRow({
         id: 's1',
         userId: 'u1',
         status: 'ENDED',
+        mode: 'voice',
+        startedAt: new Date(Date.now() - 5000),
       });
       await expect(addTurn('s1', 'u1', 'CANDIDATE', 'late turn')).rejects.toThrow(
         SessionEndedError
@@ -829,7 +845,7 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
     });
 
     it('addTurn: rethrows after 3 consecutive unique-index conflict attempts (TS-4 P9)', async () => {
-      (prisma.session.findFirst as any).mockResolvedValue({
+      lockSessionRow({
         id: 's1',
         userId: 'u1',
         status: 'LIVE',
@@ -992,6 +1008,7 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
         resumeId: null,
       };
       (prisma.session.findFirst as any).mockResolvedValue(liveSess);
+      lockSessionRow(liveSess);
       (prisma.turn.findMany as any).mockResolvedValue([]);
 
       process.env.GEMINI_API_KEY = '';
