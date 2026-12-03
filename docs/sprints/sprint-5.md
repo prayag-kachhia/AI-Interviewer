@@ -1,7 +1,7 @@
 # Sprint 5 — UI Revamp, Evaluation Quality, Insights & Hardening
 
-> **Dates:** Wed 12 Nov – Tue 1 Dec 2026 *(originally planned as Days 8–15 of [`docs/final-sprints.md`](../final-sprints.md), with remaining Milestone 5 code carry-overs merged on 3 Dec)*  
-> **GitHub Milestone:** [Sprint 5](https://github.com/prayag-kachhia/AI-Interviewer/milestone/5) — Open as of 3 Dec *(46 issues closed, 3 issues open)*  
+> **Dates:** Sat 14 Nov – Tue 1 Dec 2026 *(planned as days 8–15 of [`docs/final-sprints.md`](../final-sprints.md), i.e. 14–21 Nov, and extended to 1 Dec; ten Milestone 5 PRs merged early, 9–13 Nov, during Sprint 4's window, and the remaining carry-overs merged on 3 Dec during Sprint 6)*  
+> **GitHub Milestone:** [Sprint 5](https://github.com/prayag-kachhia/AI-Interviewer/milestone/5) — Closed on 3 Dec *(49 issues closed)*  
 > **Source Plan:** [`docs/final-sprints.md`](../final-sprints.md)
 
 ## Goal
@@ -10,7 +10,7 @@ Finish migrating every screen to the **three-theme design system** (Swiss, Haute
 
 ## Stories and Issues Done
 
-### Closed in Milestone 5 (46 issues completed as of 3 Dec 2026)
+### Closed in Milestone 5 (46 issues completed by 1 Dec 2026; `V-9`, `D-3` and `D-4` closed on 3 Dec)
 
 | Owner | Issues Completed |
 |---|---|
@@ -35,24 +35,25 @@ Finish migrating every screen to the **three-theme design system** (Swiss, Haute
 
 | Author | Merged PRs | Key Deliverables |
 |---|---|---|
-| **Prayag Kachhia** | `#261`–`#264`, `#267`, `#269`, `#271`, `#272`, `#275`, `#276`, `#282`–`#287`, `#289`–`#291`, `#295`, `#298`–`#301`, `#305`, `#306`, `#313`, `#314`, `#318`, `#319` | Restyled Navbar, Dashboard, NewInterview, Profile, Login, ResetPassword, VerifyEmail, Landing page; Swiss/Haute/Graphite themes; ElevenLabs liquid `Orb`; `legacy.css` cut & preflight (`ADR-0011`); 60 s eval timeout & scale-to-zero (`ADR-0015`); Playwright E2E + `fake-gemini.ts` (`ADR-0016`); Node 24 CI |
+| **Prayag Kachhia** | `#262`–`#264`, `#267`, `#269`, `#271`, `#272`, `#275`, `#276`, `#282`–`#287`, `#289`–`#291`, `#295`, `#298`–`#301`, `#305`, `#306`, `#313`, `#314`, `#318`, `#319` | Restyled Navbar, Dashboard, Profile, Login, ResetPassword, VerifyEmail, Landing page; Swiss/Haute/Graphite themes; ElevenLabs liquid `Orb`; `legacy.css` cut & preflight (`ADR-0011`); 60 s eval timeout & scale-to-zero (`ADR-0015`); Playwright E2E + `fake-gemini.ts` (`ADR-0016`); Node 24 CI |
 | **Vishwa Prajapati** | `#239`, `#240`, `#253`, `#315`, `#316` | `MicCheck` + preferred device persistence (`VI-4`), browser fallback fixes (`VI-5`), 9 s thinking-silence cues (`VI-6`), `Turn.latencyMs` + `scripts/latency.ts` (`VI-7`), VAD & `PlaybackQueue` drain timing fix |
 | **Kishan Savani** | `#222`, `#238`, `#250`, `#252`, `#278` | `AudioWorkletNode` PCM capture (`K-7`), 2-minute wrap-up (`K-6`), deleted `questionProvider.ts` (`K-8`), `endReason` confirmation dialog (`K-10`), Architecture & Design Document (`docs/design.md`, `D-1`) |
-| **Prakriti Pandey** | `#211`, `#217`, `#232`, `#249`, `#323` | SRS & Traceability Matrix (`docs/requirements.md`, `D-2`), transcript integrity `@@unique([sessionId, turnIndex])` (`PK-6`, `ADR-0012`), job-description setup field (`PK-9`, `ADR-0010`), interview-room primitives (`PK-5`), end-dialog overflow fix |
-| **Shaurya Pratap** | `#231`, `#247`, `#309`, `#321`, `#390` | Separate technical vs communication scoring (`S-5`), concise-answer fairness (`S-6`), 5-run consistency benchmark ≤ 1 pt spread (`S-7`), `Feedback.usage` & `scripts/cost.ts` (`S-8`), per-user rate limiters (`S-9`) |
-| **Praneel Sharma** | `#229`, `#233`, `#237`, `#302`, `#310`, `#328`, `#397` | Difficulty-aware scoring (`PN-3`), cross-role fixtures (`PN-4`), per-answer feedback (`PN-9`), `vitest-axe` accessibility audits (`PN-5`), `scripts/export-review.ts` & quality review summary (`PN-6`) |
+| **Prakriti Pandey** | `#211`, `#217` *(merged early, 9–10 Nov)*, `#232`, `#249`, `#323` | SRS & Traceability Matrix (`docs/requirements.md`, `D-2`), transcript integrity `@@unique([sessionId, turnIndex])` (`PK-6`, `ADR-0012`), job-description setup field (`PK-9`, `ADR-0010`), interview-room primitives (`PK-5`), end-dialog overflow fix |
+| **Shaurya Pratap** | `#231`, `#247`, `#309`, `#321`, `#390` *(merged 3 Dec, Sprint 6 carry-over)* | Separate technical vs communication scoring (`S-5`), concise-answer fairness (`S-6`), 5-run consistency benchmark ≤ 1 pt spread (`S-7`), `Feedback.usage` & `scripts/cost.ts` (`S-8`), per-user rate limiters (`S-9`) |
+| **Praneel Sharma** | `#229`, `#233`, `#237`, `#302`, `#310`, `#328`, `#397` *(merged 3 Dec, Sprint 6 carry-over)* | Difficulty-aware scoring (`PN-3`), cross-role fixtures (`PN-4`), per-answer feedback (`PN-9`), `vitest-axe` accessibility audits (`PN-5`), `scripts/export-review.ts` & quality review summary (`PN-6`) |
 | **Rahi Narodia** | `#230`, `#236`, `#246`, `#279`, `#280`, `#281`, `#311`, `#327` | Results radar chart (`RH-4`), `PerformanceGraph` (`RH-5`), `CategoryTrendsSection` (`RH-6`), achievement badges (`RH-7`), summary stats & `.md` export (`RH-8`), History delete buttons (`RH-9`), History restyle & final `legacy.css` removal (`RH-10`) |
 | **Ved Patel** | `#235`, `#244`, `#257`, `#258` | Prioritized roadmap with validated resource IDs (`V-4`), `GuidePage` + `GET /api/insights` (`V-5`), `PATCH /api/insights/progress` (`V-6`), adaptive roadmap refresh retaining progress (`V-7`) |
-| **Vismay Solanki** | `#234`, `#245`, `#312`, `#396` | Daily `retention.purge` 30-day job (`VM-6`), `Session.keep` toggle (`VM-7`), transactional `DELETE /api/auth/account` + Supabase Auth deletion (`VM-10`), meaningful GitHub contribution summaries (`VM-13`) |
-| **Raj Patel** | `#265`, `#303`, `#317`, `#320`, `#326` | Reject non-resume PDF uploads (`RJ-11`), `GET /api/admin/stats` & `AdminDashboard` (`RJ-10`), `ResumeMatch` contract, `resume_matches` table & keyword scorer (`RJ-14`), Gemini resume-match API (`RJ-15`), `/resume-match` screen (`RJ-16`) |
+| **Vismay Solanki** | `#234`, `#245`, `#312`, `#396` *(merged 3 Dec, Sprint 6 carry-over)* | Daily `retention.purge` 30-day job (`VM-6`), `Session.keep` toggle (`VM-7`), transactional `DELETE /api/auth/account` + Supabase Auth deletion (`VM-10`), meaningful GitHub contribution summaries (`VM-13`) |
+| **Raj Patel** | `#265`, `#303`, `#317`, `#320`, `#326` *(merged 3 Dec, Sprint 6 carry-over)* | Reject non-resume PDF uploads (`RJ-11`), `GET /api/admin/stats` & `AdminDashboard` (`RJ-10`), `ResumeMatch` contract, `resume_matches` table & keyword scorer (`RJ-14`), Gemini resume-match API (`RJ-15`), `/resume-match` screen (`RJ-16`) |
+
+*PRs are credited to the sprint of their issue's milestone. Besides `#211` and `#217`, `#222`, `#231`, `#232`, `#234`–`#236`, `#239` and `#240` merged on 12–13 Nov, before this sprint's window; the four carry-over PRs above are also listed in [sprint-6.md](sprint-6.md). `#261` (`P-8`) is credited in [sprint-4.md](sprint-4.md).*
 
 ## What Slipped
 
-At the end of Sprint 5 (1 Dec), `S-9`, `PN-6`, `VM-13`, and `RJ-16` slipped past 1 Dec and merged on 3 Dec during Sprint 6. The following items remained **open in Milestone 5** or **deferred** as of 3 Dec 2026:
+At the end of Sprint 5 (1 Dec), `S-9`, `PN-6`, `VM-13`, `RJ-16`, `V-9` and `D-3` slipped past 1 Dec and merged on 3 Dec during Sprint 6 (`V-9` in PR [#383](https://github.com/prayag-kachhia/AI-Interviewer/pull/383), `D-3` in PR [#409](https://github.com/prayag-kachhia/AI-Interviewer/pull/409), with `docs/contribution.md` landed separately in `e9326b0`). The following items remained **open in Milestone 5** or **deferred** as of 3 Dec 2026:
 
-1. **`V-9` (#187, Ved):** "Practise this" deep link from `GuidePage` weak topics to `NewInterview` with matching role/focus prefilled.
-2. **`D-3` (#44, Ved) & `D-4` (#204, Rahi):** Final submission documents (README & user guide; test plan & test report — `docs/contribution.md` landed separately in `e9326b0`).
-3. **Deferred beyond MVP:** `FR-31` / `NFR-17` (dynamic role editing without code changes) and `NFR-06` (100-concurrent-session load test).
+1. **`D-4` (#204, Rahi):** Final submission document (test plan & test report).
+2. **Deferred beyond MVP:** `FR-31` / `NFR-17` (dynamic role editing without code changes) and `NFR-06` (100-concurrent-session load test).
 
 ## Sequence Diagram — Evaluation, Insights Refresh, Retention & Account Deletion
 

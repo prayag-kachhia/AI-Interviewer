@@ -51,6 +51,7 @@ If a step fails, the later ones don't run and the previous version stays live.
 | `DATABASE_URL` | Secret Manager `database-url` | Supabase **session pooler** URL (IPv4; the direct connection is IPv6-only) |
 | `GEMINI_API_KEY` | Secret Manager `gemini-api-key` | Server-only |
 | `SUPABASE_SERVICE_ROLE_KEY` | Secret Manager `supabase-service-role-key` | Server-only, never in the web app |
+| `GITHUB_TOKEN` | Secret Manager `github-token` | Server-only GitHub REST API token for the GitHub contributions summary; `deploy.yml`'s `--set-secrets` needs it |
 | `SUPABASE_URL` | GitHub variable | The Supabase project URL, for the API and the web build |
 | `VITE_SUPABASE_ANON_KEY` | GitHub variable | Public by design |
 | `ADMIN_EMAILS` | GitHub variable | Comma-separated emails that can open `/admin`; empty means nobody |

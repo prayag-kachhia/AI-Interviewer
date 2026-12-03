@@ -92,7 +92,7 @@ Open **Profile** (`/profile`) from the navigation bar or Dashboard.
   - Once linked, the **GitHub Contributions** card summarizes your verified, merged pull requests in active public repositories outside your own account (`GET /api/me/github`). The top 3 highlights are included automatically in your interviewer briefing so questions can reference your real open-source work.
 - **Account Management & Data Privacy:**
   - **Download my data:** Exports a JSON archive (`my-data-export.json`) containing your profile, resumes, interview sessions, transcript turns, feedback, resume matches, and improvement plan.
-  - **Delete Account:** Opens a confirmation modal requiring you to type `DELETE`. Confirming permanently removes your database records and your Supabase authentication identity in one atomic transaction.
+  - **Delete Account:** Opens a confirmation modal requiring you to type `DELETE`. Confirming permanently removes your database records first, then your Supabase authentication identity. If removing the identity fails, your data stays deleted and an error asks you to try again; retrying finishes the deletion.
 
 ---
 
@@ -118,9 +118,9 @@ Click **New interview** in the navigation bar (or **Start interview** on the Das
 ![Interview setup screen](design/screens/swiss-setup.png)
 
 1. **Role (required):** Pick one of the three supported roles:
-   - **Software Engineer** — focuses: *System design*, *Data structures and algorithms*, *Debugging*, *Frontend*
+   - **Software Engineer** — focuses: *System design*, *Data structures and algorithms*, *Debugging*, *Frontend*, *Object-oriented programming*
    - **Data Analyst** — focuses: *SQL*, *Statistics*, *Data visualization*, *Product metrics*
-   - **Backend Developer** — focuses: *API design*, *Databases*, *Caching*, *Reliability*
+   - **Backend Developer** — focuses: *API design*, *Databases*, *Caching*, *Reliability*, *Operating systems*, *Computer networks*
 2. **Focus (optional):** Select one focus chip for the chosen role, or leave it open.
 3. **Company and level (optional):** Enter a target company (up to 100 characters) and choose **Entry**, **Mid**, or **Senior**.
 4. **Target job description (optional):** Paste up to **4,000 characters** from a posting so the interviewer and evaluator tailor questions and criteria to the role.
@@ -142,9 +142,9 @@ You are redirected to `/interview/:sessionId`.
 - **15-minute countdown & phases:** The interviewer guides the conversation through three timed phases (warm-up, deep-dive, pressure-test) and receives an automatic wrap-up cue when **2 minutes remain**. Questions from your last 3 sessions in the same role are avoided automatically.
 - **Voice mode (Gemini Live + fallbacks):**
   - Connects directly to **Gemini Live** over WebSocket using a single-use token minted by the API (your microphone audio goes straight to Google; no API keys reach the browser).
-  - Supports **barge-in** (speaking while the AI talks immediately stops AI audio playback), **Mute/Unmute**, **Finish speaking**, and gentle encouragement prompts after **9 seconds of silence**.
-  - Switching away to another browser tab automatically pauses microphone streaming and the timer until you return.
-  - If the connection drops, the room attempts up to **3 automatic reconnects**. If Gemini Live is unavailable, it automatically falls back to browser speech (`SpeechRecognition` / `speechSynthesis` in Chrome and Edge) powered by `POST /api/sessions/:id/next-question`, or shows **Retry** / **Switch to typed mode**.
+  - Supports **barge-in** (speaking while the AI talks immediately stops AI audio playback), **Mute/Unmute**, **Done Speaking**, and gentle encouragement prompts after **9 seconds of silence**.
+  - Switching away to another browser tab pauses the microphone, the interviewer's audio and the silence prompts until you return, with a banner saying the interview is paused. The 15-minute countdown keeps running.
+  - If the connection drops, the room attempts up to **3 automatic reconnects**. If Gemini Live is unavailable, it automatically falls back to browser speech (`SpeechRecognition` / `speechSynthesis` in Chrome and Edge) powered by `POST /api/sessions/:id/next-question`, or shows **Retry** / **Type instead**.
   - A collapsible **Type instead** accessibility box lets you submit typed text even during a voice session.
 - **Typed mode:** Displays the interviewer's current question (with a replay option) and a text box to submit your answers sequentially.
 - **Live Transcript:** Every finished turn (max **4,000 characters**) is saved sequentially on the server with server-authoritative timestamps and turn indices.
@@ -179,7 +179,7 @@ Open **History** (`/history`) to review past sessions and longitudinal trends.
 ![Interview history screen](design/screens/swiss-history.png)
 
 - **Performance Graph:** Plots your overall scores (`1–5`) chronologically across evaluated interviews.
-- **Category Trends:** Appears once you have **3 or more evaluated interviews**, showing per-category averages and improving/declining markers over recent sessions.
+- **Category-wise Trends:** Appears once you have **3 or more evaluated interviews**, showing per-category averages and improving/declining markers over recent sessions.
 - **Session Cards:** Click any past session to reopen its feedback and transcript, or delete a session directly from the list using its delete button and confirmation dialog.
 
 ---
@@ -226,7 +226,7 @@ The dashboard displays total registered users, a 14-day daily interview chart, f
 | Sign-in does not persist after closing the browser | Enable **Stay signed in** on the Sign In form; leaving it unchecked intentionally uses `sessionStorage`. |
 | Resume upload rejected (`400` or `413`) | Ensure the file is a text-selectable PDF (not a scanned image), under `5 MB`, and contains resume content rather than an unrelated document. |
 | Resume shows **Basic parse** instead of **AI** | The Gemini API was unavailable or unconfigured during upload; the deterministic fallback parser extracted basic fields. Review `/profile` and re-upload later if needed. |
-| Voice interview falls back to browser speech or fails to connect | Verify microphone permission in the browser, check **MicCheck** on `/new-interview`, wear headphones to avoid echo, or click **Switch to typed mode**. Browser speech fallback requires Chrome or Edge. |
+| Voice interview falls back to browser speech or fails to connect | Verify microphone permission in the browser, check **MicCheck** on `/new-interview`, wear headphones to avoid echo, or click **Type instead**. Browser speech fallback requires Chrome or Edge. |
 | `429 Too Many Requests` error | You hit a per-user hourly limit (for example, 5 voice sessions or 5 resume uploads per hour on an API instance). Wait for the `Retry-After` interval shown or switch to typed mode if applicable. |
 | Feedback stays **Preparing** or shows **Feedback Unavailable** | Wait up to 60 seconds for the background worker; if it fails, click **Try again** on the Results screen. On local dev, verify `GEMINI_API_KEY` is set in `apps/api/.env` and the worker is running. |
 | `/admin` returns 404 | Confirm your account email is verified and included in `ADMIN_EMAILS` (locally in `apps/api/.env`, or via the GitHub `ADMIN_EMAILS` variable in production). |

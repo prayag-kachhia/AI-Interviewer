@@ -29,8 +29,8 @@ The **AI Interviewer** platform provides realistic, spoken and typed technical m
               ┌───────────────────────┼───────────────────────┐
               ▼                       ▼                       ▼
     ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
-    │ Supabase Postgres│    │  Gemini 4 / 3.8  │    │ GitHub REST API  │
-    │ (Prisma 7 DB)    │    │ (Hydrogen/Flash) │    │ (Public PRs/FR10)│
+    │ Supabase Postgres│    │  Gemini 3.8 LLM  │    │ GitHub REST API  │
+    │ (Prisma 7 DB)    │    │ (Flash Services) │    │ (Public PRs/FR10)│
     └──────────────────┘    └──────────────────┘    └──────────────────┘
 ```
 
@@ -38,7 +38,7 @@ The system is engineered around four core architectural principles:
 
 1. **Strict Credential Isolation (NFR-09):** The browser client never touches backend API keys (`GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GITHUB_TOKEN`). Real-time speech uses ephemeral, single-use tokens minted server-side with locked system instructions.
 2. **Unified Interviewer Brain (`briefingFor`):** Every interaction mode (Gemini Live bidirectional voice, Web Speech fallback, and typed mode) shares identical server-side instructions, 3-phase question progression, guardrails, resume context, and non-repetition guarantees.
-3. **Transactional Background Processing (NFR-03, NFR-04):** Slow or external-API tasks (`session.ended`, `insights.refresh`, `retention.purge`, `github.analyze`) execute via a PostgreSQL-backed job queue with `SELECT ... FOR UPDATE SKIP LOCKED`, isolating LLM and GitHub calls from HTTP request cycles and surviving Cloud Run scale-to-zero restarts.
+3. **Transactional Background Processing (NFR-03, NFR-04):** Slow or external-API tasks (`session.ended`, `session.sweep`, `insights.refresh`, `retention.purge`, `github.analyze`) execute via a PostgreSQL-backed job queue with `SELECT ... FOR UPDATE SKIP LOCKED`, isolating LLM and GitHub calls from HTTP request cycles and surviving Cloud Run scale-to-zero restarts.
 4. **Contract-Driven Type Safety:** Shared Zod schemas in `packages/contracts` establish a single source of truth across `@interview/api` and `@interview/web`, preventing client/server serialization drift.
 
 ---
@@ -67,12 +67,12 @@ flowchart TB
     end
 
     subgraph PersistenceLayer ["Persistence Layer (Managed PostgreSQL)"]
-        SupabaseDB[("Supabase PostgreSQL\nPrisma 7 ORM with pg Adapter\nusers, resumes, sessions, turns, feedback,\njobs, improvement_plans, resume_matches, github_profiles")]
+        SupabaseDB[("Supabase PostgreSQL\nPrisma 7 ORM with pg Adapter\nusers, Resume, sessions, turns, feedback,\njobs, improvement_plans, resume_matches, github_profiles")]
     end
 
     subgraph ExternalLayer ["External APIs (Google Gemini & GitHub)"]
         GeminiLive["Gemini Live (gemini-3.8-live)\nBidiGenerateContentConstrained\nWebSocket Audio (16kHz PCM In / 24kHz PCM Out)"]
-        GeminiFlash["Gemini 4 Hydrogen (gemini-4-hydrogen)\nFallback: gemini-3.8-flash · Structured JSON & Text\nResume Parse · Match · Next Question · Eval · Insights · GitHub"]
+        GeminiFlash["Gemini Flash (gemini-3.8-flash)\nStructured JSON & Text\nResume Parse · Match · Next Question · Eval · Insights"]
         GitHubAPI["GitHub REST API (api.github.com)\nSearch Public PRs · Repo Stars · PR Stats (FR-10)"]
     end
 
@@ -95,9 +95,9 @@ flowchart TB
 | **Auth Provider** | Supabase Auth | Email/password, email OTP/reset links, Google OAuth, and GitHub OAuth linking; issues signed JWTs. |
 | **API Backend** | Express 5 on Bun (`apps/api`) | Authenticated REST routes, defensive HTTP security headers (`securityHeaders`), per-user sliding-window rate limiting (`rate-limit.ts` on voice-token, next-question, resume-analyze, feedback-retry), Zod validation, `briefingFor`, resume parsing & resume-to-JD matching (`resume-match.service.ts`), ephemeral voice token minting, and admin dashboard. |
 | **Database** | PostgreSQL on Supabase | ACID persistence with Prisma 7 (`pg` adapter), cascade deletions, turn uniqueness, and `FOR UPDATE SKIP LOCKED` job locking. |
-| **Worker Process** | `worker.ts` (in-process on Cloud Run) | Asynchronous consumer for `session.ended`, `insights.refresh`, `retention.purge`, and `github.analyze` jobs ([ADR-0013](adr/0013-job-queue.md), [ADR-0015](adr/0015-scale-to-zero.md)). |
+| **Worker Process** | `worker.ts` (in-process on Cloud Run) | Asynchronous consumer for `session.ended`, `session.sweep`, `insights.refresh`, `retention.purge`, and `github.analyze` jobs ([ADR-0013](adr/0013-job-queue.md), [ADR-0015](adr/0015-scale-to-zero.md)). |
 | **Live Speech** | Gemini 3.8 Live | Full-duplex real-time voice streaming with server-locked `systemInstruction` and instant barge-in cancellation. |
-| **Batch LLM** | Gemini 4 Hydrogen (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`) | Resume extraction, resume-match grading (`FR-34`), fallback/typed next question, rubric evaluation (`60 s` timeout), GitHub PR summaries, and topic insights. |
+| **Batch LLM** | Gemini 3.8 Flash | Resume extraction, resume-match grading (`FR-34`), fallback/typed next question, rubric evaluation (`60 s` timeout), and topic insights. Text features can run on Gemini 4 Hydrogen with a Gemini 3.8 Flash fallback (FX-20, #400), but production pins `gemini-3.8-flash` until the five-run consistency check passes. |
 | **GitHub Integration** | `github.service.ts` + GitHub REST API | Verifies GitHub OAuth identity via Supabase Admin API and fetches external merged/public PR contributions for `FR-10`. |
 
 ---
@@ -121,7 +121,7 @@ erDiagram
 
     User {
         string id PK "uuid"
-        string supabaseUserId UK "mapped from Supabase Auth JWT"
+        string supabaseUserId UK "mapped from Supabase Auth JWT (nullable)"
         string name "candidate display name"
         string email UK "unique normalized email"
         datetime createdAt "default now"
@@ -190,7 +190,7 @@ erDiagram
 
     Job {
         string id PK "uuid"
-        string type "session.ended | insights.refresh | retention.purge | github.analyze"
+        string type "session.ended | session.sweep | insights.refresh | retention.purge | github.analyze"
         string sessionId FK "references sessions.id (nullable)"
         json payload "context payload (e.g. userId, login, scheduledDate)"
         string status "pending | processing | completed | failed"
@@ -227,9 +227,9 @@ erDiagram
 
 ### Key Data Integrity Constraints
 
-1. **Compound Turn Uniqueness:** `@@unique([sessionId, turnIndex])` enforces strict turn ordering and triggers up to 3 automatic retries on `P2002` collisions ([ADR-0012](adr/0012-transcript-integrity.md)).
-2. **Cascading Cleanups:** Deleting a `User` or `Session` cascades across `resumes`, `resume_matches`, `github_profiles`, `turns`, `feedback`, `jobs`, and `improvement_plans`.
-3. **Retention Protection (`keep`) & Match Cap:** `Session.keep` exempts saved interviews from `retention.purge` (sessions > 30 days). `resume_matches` enforces a transactional 20-record retention cap per user (`MAX_MATCH_RETENTION_PER_USER = 20`).
+1. **Compound Turn Uniqueness:** `@@unique([sessionId, turnIndex])` enforces strict turn ordering; `addTurn` retries a `P2002` collision, up to 3 attempts in total (`MAX_RETRIES = 3`, so at most 2 retries) ([ADR-0012](adr/0012-transcript-integrity.md)).
+2. **Cascading Cleanups:** Deleting a `User` or `Session` cascades across `Resume`, `resume_matches`, `github_profiles`, `turns`, `feedback`, `jobs`, and `improvement_plans`.
+3. **Retention Protection (`keep`) & Match Cap:** `Session.keep` exempts saved interviews from `retention.purge` (sessions > 30 days); the same job also deletes `completed` job rows older than 30 days (`purgeCompletedJobs`). `resume_matches` enforces a transactional 20-record retention cap per user (`MAX_MATCH_RETENTION_PER_USER = 20`).
 4. **Concurrency Locks:** `github.analyze` locks the `users` row (`SELECT ... FOR UPDATE`) before upserting `GithubProfile` so concurrent `DELETE /api/auth/account` requests cannot leave orphan profiles. `recordNextQuestionUsage` locks the `sessions` row (`FOR UPDATE`) to coordinate token accounting with `endSession`.
 5. **Computed Session Fields:** `endedEarly` (true when ended before `EARLY_END_THRESHOLD_MINUTES = 15`), `overallScore`, and `categoryScores` are computed dynamically from stored `Session`, `Turn`, and `Feedback` records rather than duplicated as columns.
 
@@ -295,11 +295,11 @@ sequenceDiagram
     DB-->>Worker: Claim job (id: job_456, type: "session.ended", sessionId: sess_123)
     Worker->>DB: SELECT session + turns ORDER BY turnIndex ASC
     DB-->>Worker: Full transcript turns
-    Worker->>Flash: evaluateTranscript(turns, roleRubric, jobContext) [timeout: 60s, gemini-4-hydrogen -> gemini-3.8-flash]
+    Worker->>Flash: evaluateTranscript({roleId, turns, difficulty, jobContext}) [timeout: 60s, gemini-3.8-flash]
     Flash-->>Worker: Structured JSON { summary, scores, perAnswer } + usageMetadata
     Worker->>DB: UPSERT feedback (status='ready', summary, scores, usage)
-    Worker->>DB: UPDATE jobs SET status='completed'
     Worker->>DB: INSERT INTO jobs (type: "insights.refresh", payload: { userId })
+    Worker->>DB: UPDATE jobs SET status='completed'
 
     Note over Candidate,Flash: Phase 6: Results Polling & Display
     Results->>API: GET /api/sessions/sess_123/feedback (polls every 3s via useFeedback)
@@ -328,6 +328,7 @@ stateDiagram-v2
     }
 
     LIVE --> ENDED : POST /api/sessions/{id}/end (Deliberate End or countdown = 0)
+    LIVE --> ENDED : session.sweep job (startedAt older than SESSION_MAX_DURATION_MINUTES + SESSION_GRACE_PERIOD_MINUTES, default 15 + 5 min) sets endedAt, no endReason
 
     state ENDED {
         [*] --> Closed : Atomic Prisma Transaction
@@ -342,6 +343,8 @@ stateDiagram-v2
     ENDED --> [*]
 ```
 
+A session still `LIVE` past `SESSION_MAX_DURATION_MINUTES` + `SESSION_GRACE_PERIOD_MINUTES` (default 15 + 5 minutes) gets `409 SessionExpiredError` from `POST /api/sessions/{id}/turns`, `/voice-token` and `/next-question` (`assertSessionActive` in `session.service.ts`) until the `session.sweep` job, enqueued every 5 minutes, ends it.
+
 ### 5.2 Feedback Lifecycle & Failure Recovery
 
 ```mermaid
@@ -351,6 +354,7 @@ stateDiagram-v2
     Pending --> Ready : Worker evaluation succeeds (summary, scores, perAnswer, usage saved)
     Pending --> Failed : No candidate answers (no_answers, not retryable)
     Pending --> Failed : Spending cap exceeded, permanent error, or transient error after 3 attempts
+    Pending --> Failed : Worker stopped responding (claimNextJob gives up on a stale session.ended job after 3 attempts)
 
     Failed --> Pending : POST /api/sessions/{id}/feedback/retry (Resets non-no_answers error and enqueues job)
 
@@ -366,14 +370,14 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Pending : Enqueued (session.ended, insights.refresh, retention.purge, github.analyze)
+    [*] --> Pending : Enqueued (session.ended, session.sweep, insights.refresh, retention.purge, github.analyze)
 
     Pending --> Processing : Claimed via SELECT ... FOR UPDATE SKIP LOCKED (availableAt <= NOW)
 
     Processing --> Completed : Service handler succeeds (lockedBy & lockedAt cleared), or no_answers saved as failed feedback
     Processing --> Pending : Transient error and attempts < 3 (delayed via calculateTransientRetryAt / resetAt)
     Processing --> Failed : Monthly spending cap exceeded, permanent error, or attempts >= 3 (lastError saved)
-    Processing --> Pending : Stale lock reclaimed (lockedAt < NOW - 5 minutes and attempts < 3)
+    Processing --> Processing : Stale lock claimed directly by a worker (lockedAt < NOW - 5 minutes and attempts < 3), new lockedBy and lockedAt, attempts + 1
     Processing --> Failed : Stale lock reclaimed with attempts >= 3 ("Worker stopped responding")
 
     Completed --> [*]
@@ -450,7 +454,7 @@ flowchart TD
     F -->|"No (corrupt or scanned image PDF)"| D
 
     F -->|"Yes"| G{"Valid GEMINI_API_KEY configured?"}
-    G -->|"Yes"| H["Call Gemini 4 Hydrogen JSON schema parser (fallback: 3.8 Flash)"]
+    G -->|"Yes"| H["Call Gemini 3.8 Flash JSON schema parser"]
     H --> I{"Valid JSON & CandidateProfile schema?"}
     I -->|"Yes"| J["Mark source = 'ai'"]
     I -->|"No (timeout/API/schema error)"| K["Fallback: heuristic.service.ts rules & regexes"]
@@ -465,7 +469,7 @@ flowchart TD
 
     P -.->|"Optional: Compare against JD (FR-34)"| Q["POST /api/resume/:id/matches { jobDescription }"]
     Q --> R["Validate JD (1..4000 chars) & verify resume ownership (404 if unowned)"]
-    R --> S["Call Gemini 4 Hydrogen Resume Match (30s timeout, fallback: 3.8 Flash)"]
+    R --> S["Call Gemini 3.8 Flash Resume Match (30s timeout)"]
     S --> T{"Valid JSON & 4 categories?"}
     T -->|"Yes"| U["Compute weighted score via calculateResumeMatchOverallScore() (source='ai')"]
     T -->|"No (error/timeout/missing key)"| V["Fallback: scoreKeywordResumeMatch() (source='keywords')"]
@@ -480,17 +484,20 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A(["Worker Loop: processNextJob()"]) --> B["claimNextJob() transaction:\nReclaim stale (>5m & attempts>=3 -> failed)\nClaim oldest pending (availableAt <= NOW) with FOR UPDATE SKIP LOCKED"]
+    A(["Worker Loop: processNextJob()"]) --> B["claimNextJob() transaction:\nFail stale (>5m & attempts>=3) jobs and their feedback ('Worker stopped responding')\nClaim oldest pending (availableAt <= NOW) or stale (>5m & attempts < 3) job with FOR UPDATE SKIP LOCKED"]
     B --> C{"Job claimed?"}
     C -->|"No"| D["Sleep IDLE_POLL_MS (1s) & repeat"]
     C -->|"Yes ('session.ended')"| E["Load Session + ordered Turns (turnIndex ASC)"]
 
-    E --> F["Call evaluateTranscript() [Gemini 4 Hydrogen, 60s timeout, fallback: 3.8 Flash]"]
-    F --> G{"Candidate answers present & valid rubric/JSON?"}
+    E --> E1{"Any non-empty CANDIDATE answers?"}
+    E1 -->|"No (no_answers)"| E2["Upsert Feedback (status='failed', error='no_answers')\nComplete job cleanly (not retryable -> 409 on /retry)"]
+
+    E1 -->|"Yes"| F["Call evaluateTranscript() [Gemini 3.8 Flash, 60s timeout]"]
+    F --> G{"Valid rubric JSON & per-answer alignment?"}
     G -->|"Yes"| H["Merge token usage (nextQuestion + evaluator)"]
     H --> I["Upsert Feedback (status='ready', summary, scores, perAnswer, usage)"]
-    I --> J["completeJob() -> status='completed'"]
-    J --> K(["Enqueue 'insights.refresh' job for userId"])
+    I --> J["Enqueue 'insights.refresh' job for userId"]
+    J --> K(["completeJob() -> status='completed'"])
 
     G -->|"Error thrown"| L0{"isMonthlySpendingCapError(err)?"}
     L0 -->|"Yes (billing cap)"| M["Upsert Feedback (status='failed', error=message)\n(Transcript turns remain untouched)"]
@@ -677,7 +684,7 @@ Content-Type: application/json
 {
   "roleId": "software-engineer",
   "level": "mid",
-  "focus": "API design",
+  "focus": "System design",
   "company": "Stripe",
   "mode": "voice",
   "jobContext": "Looking for a backend engineer to design idempotent billing APIs and webhook processing infrastructure."
@@ -694,15 +701,16 @@ Content-Type: application/json
     "resumeId": "res_8819ab23-11ef",
     "role": "software-engineer",
     "level": "mid",
-    "focus": "API design",
+    "focus": "System design",
     "company": "Stripe",
     "mode": "voice",
+    "jobContext": "Looking for a backend engineer to design idempotent billing APIs and webhook processing infrastructure.",
     "status": "LIVE",
     "keep": false,
     "startedAt": "2026-11-17T04:05:00.000Z",
     "endedAt": null,
-    "endedEarly": false,
-    "endReason": null
+    "endReason": null,
+    "createdAt": "2026-11-17T04:05:00.000Z"
   }
 }
 ```

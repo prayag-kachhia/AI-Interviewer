@@ -279,7 +279,7 @@ describe('useResumeMatch', () => {
       data: [makeMatch('m1'), makeMatch('m2')],
     });
     const { result } = renderHook(() => useResumeMatch());
-    await waitFor(() => expect(result.current.loadingMatches).toBe(false));
+    await waitFor(() => expect(result.current.matches).toHaveLength(2));
 
     // Delete rejection returns false and sets deleteError
     vi.mocked(api.deleteResumeMatch).mockRejectedValueOnce(new Error('Delete failed'));

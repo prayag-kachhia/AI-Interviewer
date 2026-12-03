@@ -38,7 +38,9 @@ apps/
     src/data/resources.ts   curated learning resources for the improvement guide
     src/errors.ts           AppError, NotFoundError, getUserResourceOr404
     src/__tests__/          Vitest + Supertest; Gemini is always mocked
-    scripts/                evaluate.ts, bench.ts (feedback quality), latency.ts (voice timing)
+    scripts/                evaluate.ts, bench.ts (feedback quality), latency.ts (voice timing),
+                            cost.ts (Gemini cost per interview), export-review.ts (quality-review
+                            export), performance.ts (API load and cold start)
   web/                      React 19 + Vite + Tailwind CSS v4
     index.html              includes a tiny script that applies the theme before first paint
     src/App.tsx             the routes
@@ -51,9 +53,11 @@ apps/
     src/lib/geminiLiveAdapter.ts   the Gemini Live adapter (WebSocket, microphone, playback)
     src/lib/audio.ts        microphone capture helpers and the playback queue
     src/styles.css          the theme variables and the Tailwind setup
-    e2e/                    the Playwright golden-path test and its fake Gemini
+    e2e/                    the Playwright end-to-end specs (golden path and other flows) and
+                            their fake Gemini
 packages/
-  contracts/src/index.ts    Zod schemas and types shared by both apps (roles, session, turn, feedback)
+  contracts/src/index.ts    Zod schemas and types shared by both apps (roles, session, turn, feedback,
+                            insights, admin, resume match, GitHub)
 docs/                       requirements, design, ADRs, the plan, these guides; old plans in archive/
 .github/workflows/          ci.yml (every PR), deploy.yml (every merge to main)
 spike/                      the first Gemini Live prototype; reference only, not part of the app
@@ -68,10 +72,10 @@ A change in `packages/contracts` affects both apps, so the lead reviews it.
 | Runtime | Bun | One fast tool to install, run and test TypeScript ([ADR-0009](adr/0009-bun-runtime.md)) |
 | API | Express 5 + Prisma 7 | What two teams had working by Sprint 1 ([ADR-0008](adr/0008-express-and-prisma.md)) |
 | Database | Postgres on Supabase | Transactions and cascades for interview data ([ADR-0010](adr/0010-context-storage.md)) |
-| Sign-in | Supabase Auth | Email, Google and password reset without storing passwords ourselves |
+| Sign-in | Supabase Auth | Email, Google, GitHub and password reset without storing passwords ourselves |
 | Web | React 19 + Vite + Tailwind CSS v4 | One design system with three themes ([ADR-0011](adr/0011-design-system.md)) |
 | Voice | Gemini Live, browser speech fallback | Low latency; audio goes straight to Google ([ADR-0014](adr/0014-voice-transport.md)) |
-| Grading | Gemini (`gemini-4-hydrogen`, fallback `gemini-3.8-flash`), structured JSON | Rubric scores that the code can validate |
+| Grading | Gemini (`gemini-3.8-flash`), structured JSON | Rubric scores that the code can validate. Text features can run on Gemini 4 Hydrogen with a Gemini 3.8 Flash fallback (FX-20, #400), but production pins `gemini-3.8-flash` until the five-run consistency check passes. |
 | Shared types | Zod in `packages/contracts` | One definition gives types and runtime checks in both apps |
 | Hosting | Cloud Run (API) + Firebase Hosting (web) | Pay only while used ([ADR-0015](adr/0015-scale-to-zero.md)) |
 
@@ -95,9 +99,10 @@ screen or hook ─▶ lib/api.ts ─▶ routes/<resource>.ts ─▶ services/<x>
 |---|---|---|
 | `/api/auth` | `routes/auth.ts` | `GET /me` (profile, `isAdmin`), `DELETE /account` |
 | `/api/resume` | `routes/resume.ts` | `POST /analyze` (PDF, 5 MB), `GET /latest`, `GET /:id` |
-| `/api/sessions` | `routes/sessions.ts` | `GET /roles`, `POST /`, `GET /`, `GET /:id`, `GET /:id/turns`, `POST /:id/turns`, `POST /:id/end`, `PATCH /:id/keep`, `POST /:id/voice-token`, `POST /:id/next-question`, `DELETE /:id` |
+| `/api/resume` | `routes/resume-match.ts` | `POST /:id/matches` (resume against a job description), `GET /:id/matches`, `DELETE /:id/matches/:matchId` |
+| `/api/sessions` | `routes/sessions.ts` | `GET /roles`, `POST /`, `GET /`, `GET /:id` (with its turns), `POST /:id/turns`, `POST /:id/end`, `PATCH /:id/keep`, `POST /:id/voice-token`, `POST /:id/next-question`, `DELETE /:id` |
 | `/api/sessions` | `routes/feedback.ts` | `GET /:id/feedback`, `POST /:id/feedback/retry` |
-| `/api/insights` | `routes/insights.ts` | `GET /`, `PATCH /progress` (and `GET /:userId`, which only ever answers for yourself) |
+| `/api/insights` | `routes/insights.ts` | `GET /`, `PATCH /progress` |
 | `/api/me` | `routes/me.ts` | `GET /export` (all your data as JSON), `GET /github` (verified meaningful GitHub contributions summary) |
 | `/api/admin` | `routes/admin.ts` | `GET /stats` (owner dashboard) |
 | | `server.ts` | `GET /health` |
@@ -113,6 +118,7 @@ screen or hook ─▶ lib/api.ts ─▶ routes/<resource>.ts ─▶ services/<x>
 | `Job` (`jobs`) | type, status, attempts, lock, last error | optional session; the daily purge job has none |
 | `Feedback` (`feedback`) | status (`pending`/`ready`/`failed`), summary, scores and per-answer feedback (JSON), error | one per session |
 | `ImprovementPlan` (`improvement_plans`) | topic scores and the action plan (JSON) | one per user |
+| `ResumeMatch` (`resume_matches`) | job description, score (0–100), source (`ai`/`keywords`), result (JSON) | belongs to a user and a resume; deleting either cascades to it |
 | `GithubProfile` (`github_profiles`) | verified GitHub `login`, `fetchedAt`, analyzed meaningful `contributions` (JSON) | one per user |
 
 Schema changes are new migrations created against a local Postgres; see
@@ -121,8 +127,8 @@ production automatically.
 
 ## 6. Sign-in and who can see what
 
-- **Sign-in is Supabase Auth** (email and password, Google). The browser talks to Supabase; our
-  API never sees a password.
+- **Sign-in is Supabase Auth** (email and password, Google, GitHub). The browser talks to
+  Supabase; our API never sees a password.
 - **Every API request** goes through `middleware/auth.ts` (`authenticate`). It asks Supabase
   whether the token is valid, finds or creates the matching row in our `users` table, and sets
   `req.user`. Handlers use `req.user.id`, never a user id from the request.
@@ -181,8 +187,8 @@ production automatically.
   waiting 30 s and then 60 s between them (#402). A Gemini spending-cap error fails at once.
   Then the job is marked failed; a failed `session.ended` job writes failed feedback, so the
   candidate sees Try again instead of waiting forever.
-- **Where it runs:** inside the API process (`server.ts`), unless `WORKER=off`. `bun run worker`
-  starts another one.
+- **Where it runs:** inside the API process (`server.ts`), unless `WORKER=off`.
+  `bun run --filter @interview/api worker` starts another one.
 
 ## 9. Resume and the improvement guide
 
@@ -198,16 +204,16 @@ production automatically.
 
 - **Routes** (`App.tsx`): `/` is the landing page; `/login`, `/reset-password` and
   `/verify-email` are public. `/dashboard`, `/new-interview`, `/interview/:id`,
-  `/interview/:id/feedback`, `/history`, `/guide`, `/profile` and `/admin` need sign-in
-  (`ProtectedRoute`).
+  `/interview/:id/feedback`, `/history`, `/guide`, `/profile`, `/resume-match` and `/admin` need
+  sign-in (`ProtectedRoute`).
 - **Design system:** Tailwind CSS v4 utility classes plus the primitives in `components/ui/`. No
   hand-written stylesheet and no fixed inline styles ([ADR-0011](adr/0011-design-system.md)).
 - **Themes:** Swiss (light), Haute (dark, bronze) and Graphite (dark, emerald). Each is a block of
   CSS variables in `styles.css`; `ThemeContext` switches the class on `<html>`, and the script in
   `index.html` applies the saved theme before the first paint. Screens need no per-theme code.
   `styles.contrast.test.ts` checks each theme's colours meet WCAG AA.
-- **Accessibility:** every screen has an automated axe test (`vitest-axe`), and keyboard focus is
-  visible in every theme.
+- **Accessibility:** every screen except the admin dashboard and Resume Match has an automated
+  axe test (`vitest-axe`), and keyboard focus is visible in every theme.
 
 ## 11. Testing
 
@@ -216,7 +222,7 @@ production automatically.
 | API unit and route tests | `apps/api/src/__tests__/` | `bun run test` |
 | Database tests (job queue, deletion cascade) | same folder; they run when `TEST_DATABASE_URL` is set | `bun run test` with a local Postgres |
 | Web component tests and axe accessibility checks | next to each screen, `*.test.tsx` | `bun run test` |
-| End-to-end golden path in a real browser | `apps/web/e2e/` | `bun run --filter @interview/web e2e` |
+| End-to-end flows in a real browser (golden path, resume upload, history, Markdown download, themes, admin 404, account deletion) | `apps/web/e2e/` | `bun run --filter @interview/web e2e --project=chromium` |
 | Feedback quality (expected scores, spread across runs) | `apps/api/scripts/bench.ts` | `bun run --filter @interview/api bench` |
 | Voice response time | `apps/api/scripts/latency.ts` | `bun run --filter @interview/api latency` |
 
@@ -228,7 +234,7 @@ end-to-end test points the Gemini SDK at a fake server (`apps/web/e2e/fake-gemin
 
 - **CI** (`.github/workflows/ci.yml`, every PR and push): typecheck, migrations on a throwaway
   Postgres, all tests, the web build, a Docker build that checks the API starts, and the
-  end-to-end test.
+  end-to-end tests in Chromium.
 - **Deploy** (`.github/workflows/deploy.yml`, every merge to main): migrations on production,
   then the API to Cloud Run (`asia-south1`), then the web app to Firebase Hosting. Settings, costs
   and troubleshooting: [operations.md](operations.md).
@@ -250,10 +256,9 @@ end-to-end test points the Gemini SDK at a fake server (`apps/web/e2e/fake-gemin
 ## 14. Known gaps (be honest about these)
 
 From the 19 Nov review, re-checked on 3 Dec. Each gap names its issue or pull request:
-- **A hidden tab keeps streaming** the microphone to Gemini Live (FX-2, #330).
-- **Rate limits are per API instance.** The per-user limits on the Gemini-backed routes (#390) live
-  in memory, so with two Cloud Run instances a user can reach up to twice the limit, and a deploy
-  resets them.
+- **Rate limits are per API instance.** The per-user limits on voice tokens, next questions, resume
+  analysis and feedback retries (#390) live in memory, so with two Cloud Run instances a user can
+  reach up to twice the limit, and a deploy resets them.
 - **Long interviews take more than 15 seconds to grade** (NFR-03 is Partial); quality was put
   first.
 
@@ -286,9 +291,10 @@ shape, the typecheck fails everywhere that uses it.
 
 **"How do you know it works?"**
 Vitest tests for every route and service (Supabase, Prisma and Gemini mocked), tests on a real
-Postgres for the queue and the delete cascades, Testing Library and axe tests for every screen,
-and an end-to-end test that signs in and runs a whole interview in a real browser. CI runs them
-all on every PR, and a red check means no merge.
+Postgres for the queue and the delete cascades, Testing Library tests for every screen (with axe
+checks on all but the admin dashboard and Resume Match), and an end-to-end test that signs in
+and runs a whole interview in a real browser. CI runs them all on every PR, and a red check means
+no merge.
 
 **"How did you check feedback is consistent?"**
 `bench.ts` grades 26 hand-written transcripts 5 times each. Every rubric category stayed within
@@ -305,9 +311,9 @@ Each team should be able to answer its own block without notes, and know where t
 ### Identity & profile (sign-in, users, resume)
 
 **How does a user sign in? Does our API see the password?**
-No. The browser calls Supabase directly (`signInWithPassword`, or `signInWithOAuth` for Google,
-in `context/AuthContext.tsx`). Supabase checks the password and returns an access token (a JWT).
-Our API only ever receives that token.
+No. The browser calls Supabase directly (`signInWithPassword`, or `signInWithOAuth` for Google
+or GitHub, in `context/AuthContext.tsx`). Supabase checks the password and returns an access
+token (a JWT). Our API only ever receives that token.
 
 **How does the API know who is calling?**
 `middleware/auth.ts` runs before every protected route:
@@ -337,9 +343,10 @@ with rules. Text that doesn't look like a resume gets 400.
 A scanned PDF is an image with no text layer, and there's no OCR, so there is no text to read.
 
 **What does "delete account" do?**
-`DELETE /api/auth/account` deletes the user's `users` row, which cascades to their resumes,
-sessions, turns, jobs, feedback and plan, and deletes their Supabase identity inside the same
-database transaction. If Supabase refuses, the transaction rolls back and nothing is deleted.
+`DELETE /api/auth/account` first deletes the user's `users` row in a database transaction, which
+cascades to their resumes, sessions, turns, jobs, feedback and plan. Only after that commits does
+it delete their Supabase identity. If Supabase refuses, our data stays deleted, the request
+answers 500, and the user can retry with the same token (FX-9, #388).
 
 **Can the browser read another user's data straight from Supabase?**
 No. The browser uses Supabase only to sign in. All data goes through our API, which checks
@@ -377,9 +384,9 @@ summary, the job description, recent questions to avoid, and guardrails against 
 and off-topic talk.
 
 **Why is there a `VoiceSessionAdapter` interface?**
-The room reaches the voice provider only through it (`connect`, `startListening`, `setMuted`,
-`sendText`, `disconnect`…), so Gemini Live and browser speech are interchangeable, and the
-fallback is a swap, not a rewrite.
+The room reaches the voice provider only through it (`connect`, `setMuted`, an optional
+`setPaused`, `sendText`, `disconnect`), so Gemini Live and browser speech are interchangeable,
+and the fallback is a swap, not a rewrite.
 
 **Why doesn't the audio go through our server?**
 The interviewer must start answering within 5 seconds (NFR-01); relaying audio would add delay
@@ -463,14 +470,15 @@ It's our main example of plan versus reality.
 **What does CI check on every pull request?**
 Install with the exact lockfile, typecheck every package, apply all migrations to a fresh
 Postgres, run every test, build the web app, build the API's Docker image and check it starts,
-and run the end-to-end test in a real browser.
+and run the end-to-end tests in a real browser.
 
 **How is the app deployed?**
 On every merge to `main`, GitHub Actions applies migrations, deploys the API to Cloud Run, checks
 `/health`, then builds and publishes the web app to Firebase Hosting ([operations.md](operations.md)).
 
 **Where are the secrets, and how does GitHub get into Google Cloud?**
-The database URL, the Gemini key and the Supabase service key are in Google Secret Manager.
+The database URL, the Gemini key, the Supabase service key and the GitHub token are in Google
+Secret Manager.
 GitHub signs in with Workload Identity Federation, which gives short-lived access only to this
 repository's `main` branch, so no Google key is stored in GitHub.
 

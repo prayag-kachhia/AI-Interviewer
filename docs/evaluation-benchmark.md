@@ -28,8 +28,8 @@ bun scripts/evaluate.ts src/__tests__/fixtures/transcripts/backend-basic.json --
 ```
 
 Each fixture is scored with the rubric of the role named in its `*.expected.json` file
-(`rubrics.ts`, via `getRubric`). The primary model is `GEMINI_EVAL_MODEL`, otherwise `gemini-4-hydrogen`
-(with automatic single fallback to `GEMINI_FALLBACK_MODEL`, defaulting to `gemini-3.8-flash`).
+(`rubrics.ts`, via `getRubric`). The model is `GEMINI_EVAL_MODEL`, otherwise `gemini-3.8-flash`.
+Text features can run on Gemini 4 Hydrogen with a Gemini 3.8 Flash fallback (FX-20, #400), but production pins `gemini-3.8-flash` until the five-run consistency check passes.
 
 ### Rate limits and timeouts
 
@@ -40,16 +40,15 @@ Each fixture is scored with the rubric of the role named in its `*.expected.json
 
 ### Cost overrides
 
-Pricing is model-aware and defaults according to `GEMINI_EVAL_MODEL` (or `gemini-4-hydrogen` if unset):
-- `gemini-4-hydrogen` (default): \$1.50 input / \$7.50 output per 1 M tokens (standard paid tier)
-- `gemini-3.8-flash` (fallback): \$0.75 input / \$3.75 output per 1 M tokens (introductory, through 2026-12-31)
+Pricing is model-aware and defaults according to `GEMINI_EVAL_MODEL` (or `gemini-3.8-flash` if unset):
+- `gemini-3.8-flash` (default): \$0.75 input / \$3.75 output per 1 M tokens (introductory, through 2026-12-31)
 - `gemini-3.5-flash`: \$1.50 input / \$9.00 output per 1 M tokens
 
 Override pricing constants with environment variables if Google updates rates or for custom tiers:
 
 ```
-BENCH_INPUT_COST_USD_PER_1M=1.50    # overrides input cost per 1 M tokens
-BENCH_OUTPUT_COST_USD_PER_1M=7.50   # overrides output cost per 1 M tokens
+BENCH_INPUT_COST_USD_PER_1M=0.75    # overrides input cost per 1 M tokens
+BENCH_OUTPUT_COST_USD_PER_1M=3.75   # overrides output cost per 1 M tokens
 BENCH_USD_TO_INR=84.0               # default USD to INR conversion rate
 ```
 
@@ -369,7 +368,7 @@ The 5-run benchmark was executed using `bun --cwd apps/api scripts/bench.ts --ru
   - Spread = 0.0 points: 72 / 78 categories (92.3%)
   - Spread = 1.0 point: 6 / 78 categories (7.7%)
   - Spread > 1.0 point: 0 / 78 categories (0.0%)
-- **Accuracy**: 27/27 fixtures scored within their expected score ranges across all runs.
+- **Accuracy**: 26/26 scored fixtures (those with an `.expected.json` file) scored within their expected score ranges across all runs.
 
 #### Latency observation & performance limitation (Independent NFR)
 
@@ -401,12 +400,13 @@ Live-site verification: **PENDING** — Post-merge smoke verification of end-to-
 - **Reproducible command (run with a valid `GEMINI_API_KEY` in `apps/api/.env` or environment):**
   ```bash
   bun --cwd apps/api scripts/bench.ts --runs 5
+  ```
 
 ---
 
 ## S-8 — Gemini Token Usage & Cost per Interview (NFR-16 / OI-2)
 
-> **Status: In Progress (Implementation & Unit/Integration Testing Complete; Live-Site Verification Pending).** Migration adds nullable `Feedback.usage` JSONB column. `apps/api/scripts/cost.ts` translates stored and modeled token usage into per-interview costs in USD and INR, with live audio projections and a proposed budget ceiling for OI-2.
+> **Status: Merged (PR #321, 1 Dec 2026; issue #166 closed). Live-site verification is still recorded as pending below.** Migration adds nullable `Feedback.usage` JSONB column. `apps/api/scripts/cost.ts` translates stored and modeled token usage into per-interview costs in USD and INR, with live audio projections and a proposed budget ceiling for OI-2.
 
 ### Overview & Data Architecture
 
@@ -454,12 +454,12 @@ To satisfy **NFR-16** (infrastructure cost tracking) and resolve open item **OI-
 ### Rate Card & Official Pricing Verification
 
 Rates are verified against Google's official Gemini API pricing documentation:
-- **Official Source**: [https://ai.google.dev/gemini-api/docs/pricing](https://ai.google.dev/gemini-api/docs/pricing) (Google AI Studio / Gemini Developer API)
+- **Official Source**: [https://ai.google.dev/pricing](https://ai.google.dev/pricing) (Google AI Studio / Gemini Developer API)
 
 | Component | Model | Published Rate Card | Classification | Notes |
 |---|---|---|---|---|
-| **Text Evaluation** | `gemini-4-hydrogen` | Input: \$1.50 / 1M tok<br>Output: \$7.50 / 1M tok | Published rate | Primary text model (FX-20); output includes thinking tokens. Fallback `gemini-3.8-flash` is \$0.75 / \$3.75 through 2026-12-31. |
-| **Next-Question Generation** | `gemini-4-hydrogen` | Input: \$1.50 / 1M tok<br>Output: \$7.50 / 1M tok | Published rate | Billed per token processed; fallback `gemini-3.8-flash`. |
+| **Text Evaluation** | `gemini-3.8-flash` | Input: \$0.75 / 1M tok<br>Output: \$3.75 / 1M tok | Published rate | Introductory rates active through 2026-12-31; output includes thinking tokens. |
+| **Next-Question Generation** | `gemini-3.8-flash` | Input: \$0.75 / 1M tok<br>Output: \$3.75 / 1M tok | Published rate | Billed per token processed. |
 | **Live Audio Input** | `gemini-3.8-live` | \$3.00 / 1M audio tokens | Published token rate | Multimodal Live API streaming input rate. |
 | **Live Audio Output** | `gemini-3.8-live` | \$12.00 / 1M audio tokens | Published token rate | Multimodal Live API streaming speech rate. |
 | **15-Min Live Audio Session** | `gemini-3.8-live` | ~\$0.1350 (₹11.34) | **Projected model estimate** | Based on ~10 min candidate speech (~15k audio tok) + ~5 min AI speech (~7.5k audio tok). Token density varies with speech rate and ambient silence; unverified as fixed billing. |
@@ -553,6 +553,8 @@ This demonstrates the benchmark's ability to catch prompt regressions before the
 > Tracks the interviewer's spoken conversational response time under interactive voice conditions.  
 > Target: **Spoken response within 5 seconds for ≥95% of turns (NFR-01)**.  
 > Measured in `apps/web/src/lib/geminiLiveAdapter.ts` from candidate turn completion to first AI audio chunk received over Gemini Live (`gemini-3.8-live`).
+>
+> **Note:** The results below predate FX-6 (PR #370); the adapter now times from `lastCandidateSpeechTime` (the last spoken microphone frame) instead of `lastCandidateInputTime`. The current measurement is §2.4 of [`docs/testing/performance.md`](testing/performance.md): `n = 21` post-FX-6 live turns, `p95 = 3,546 ms`, 21/21 within 5 s.
 
 ### How to re-run
 

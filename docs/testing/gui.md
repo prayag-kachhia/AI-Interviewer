@@ -16,7 +16,7 @@ All E2E specs live in `apps/web/e2e/` (`*.e2e.ts`), run against a throwaway Post
 | Results download | `apps/web/e2e/results-download.e2e.ts` — `candidate can download an interview report as Markdown` | Enabling and clicking `Download Markdown` on `/interview/:sessionId/feedback`, browser download event, expected `.md` filename, and non-empty Markdown content with feedback & transcript | Implemented |
 | Profile → delete account | `apps/web/e2e/profile-delete.e2e.ts` — `candidate can complete the delete-account confirmation flow safely with mocked deletion API` | Delete-account modal, `DELETE` confirmation gating, interception of `DELETE /api/auth/account` (mocked `204` so `E2E_EMAIL` is never deleted), redirect to `/login` with confirmation banner, and signed-out state | Implemented |
 | Theme switching | `apps/web/e2e/theme.e2e.ts` — `candidate can switch themes and selection persists across navigation and reload` | Cycling Swiss, Haute, and Graphite via the navbar theme toggle, accessible label & `<html>` class / `body` background updates, and persistence across navigation and `page.reload()` | Implemented |
-| Unknown URL → 404 | `apps/web/e2e/not-found.e2e.ts` — `unknown URL renders a 404 page with navigation back to the app (blocked by FX-11 #339)` | Marked `test.fixme`: asserts a 404 heading and recovery link on an unknown route | Blocked by dependency (FX-11 / #339) |
+| Unknown URL → 404 | `apps/web/e2e/not-found.e2e.ts` — `unknown URL renders a 404 page with navigation back to the app (blocked by FX-11 #339)` | Still marked `test.fixme`: asserts a 404 heading and recovery link on an unknown route | Not enabled: FX-11 (PR #379) added the 404 page, but the test is still `test.fixme` |
 | Admin route → 404 (non-admin) | `apps/web/e2e/admin-access.e2e.ts` — `non-admin user visiting /admin receives 404 and sees no admin content` | Absence of Admin nav link, `GET /api/admin/stats` returning HTTP `404`, rendering of `404 - Not Found / Access Denied` without admin metrics, and `Return to Dashboard` navigation | Implemented |
 
 ## How to run
@@ -91,12 +91,12 @@ Run all commands from `apps/web` (or pass `--` to `bun run e2e -- ...` / `bun ru
 The TS-8 Chromium suite was executed locally against the throwaway PostgreSQL database and dedicated Supabase test account.
 
 - **Chromium:** 7 passed, 1 intentionally skipped, 0 failed.
-- The skipped test is the unknown-URL 404 test, blocked by FX-11 (#339).
-- **Full unit suite:** 690 passed, 21 skipped, 0 failed.
+- The skipped test is the unknown-URL 404 test, which is still `test.fixme` although FX-11 (PR #379) has since added the 404 page.
+- **Full unit suite:** 690 passed, 21 skipped, 0 failed *(snapshot recorded for PR #392; not re-run)*.
 
 | Browser Project | Device Profile (`apps/web/playwright.config.ts`) | CI Execution | Local Execution |
 |---|---|---|---|
-| `chromium` | `Desktop Chrome` | Configured (GitHub Actions; not yet run) | 7 passed, 1 skipped |
+| `chromium` | `Desktop Chrome` | Runs in the `e2e` job on every pull request and push to `main` (`--project=chromium`); CI run 47144017709 on `fe2c460` (3 Dec): 7 passed, 1 skipped | 7 passed, 1 skipped |
 | `firefox` | `Desktop Firefox` | Not run in CI (local-only project to keep CI fast) | Not run |
 | `webkit` | `Desktop Safari` | Not run in CI (local-only project to keep CI fast) | Not run |
 
@@ -113,6 +113,6 @@ The following results are **historical PN-5 accessibility results recorded in PR
 
 ## Known limitations
 
-- **Unknown URL 404 test blocked by FX-11 (#339):** `apps/web/src/App.tsx` currently lists explicit routes without a catch-all `<Route path="*">` or NotFound screen. `apps/web/e2e/not-found.e2e.ts` is checked in as `test.fixme(...)` so it does not produce a false-positive pass on a blank outlet and can be enabled once FX-11 merges.
+- **Unknown URL 404 test still `test.fixme`:** FX-11 (PR #379) added `<Route path="*" element={<NotFound />} />` to `apps/web/src/App.tsx`, but `apps/web/e2e/not-found.e2e.ts` is still checked in as `test.fixme(...)`; enabling it means aligning its heading and recovery-link assertions with the `NotFound` screen.
 - **Sequential worker execution:** `apps/web/playwright.config.ts` sets `workers: 1` because E2E tests share one Supabase test account (`E2E_EMAIL`) and one throwaway Postgres database (`apps/web/e2e/golden-path.e2e.ts` also resets the `fake-gemini.ts` question counter via `POST /__reset` before each run so retries and subsequent browser projects start from Question 1).
 - **Account deletion uses browser-level API interception:** `apps/web/e2e/profile-delete.e2e.ts` stubs `DELETE /api/auth/account` with HTTP `204` so the shared `E2E_EMAIL` Supabase Auth user is preserved across runs.

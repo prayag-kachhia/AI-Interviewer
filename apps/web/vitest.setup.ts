@@ -1,12 +1,16 @@
 import "@testing-library/jest-dom/vitest";
 import * as matchers from "vitest-axe/matchers.js";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, expect } from "vitest";
 
 expect.extend(matchers);
 
 // Testing Library only cleans up automatically when vitest globals are on; they are off here.
 afterEach(cleanup);
+
+// findBy*/waitFor default to 1 s, which CI runners can exceed with coverage on and jobs running
+// in parallel (seen on the resume-match tests). A longer ceiling only matters when a test is slow.
+configure({ asyncUtilTimeout: 5000 });
 
 type DialogElementLike = {
   setAttribute(name: string, value: string): void;
