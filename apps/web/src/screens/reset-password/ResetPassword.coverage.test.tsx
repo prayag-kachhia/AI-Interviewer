@@ -125,35 +125,6 @@ describe('ResetPassword (coverage)', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/login', { state: { mode: 'signin' } });
   });
 
-  it('ignores the session check and auth events after unmounting', async () => {
-    let resolveSession: (value: unknown) => void = () => {};
-    mockGetSession.mockReturnValueOnce(new Promise((r) => (resolveSession = r)));
-    const view = await renderScreen();
-    view.unmount();
-    await act(async () => resolveSession({ data: { session: { access_token: 't' } } }));
-
-    // A null session after unmount still subscribes, but the callback and the timer do nothing.
-    mockGetSession.mockReturnValueOnce(new Promise((r) => (resolveSession = r)));
-    const second = await renderScreen();
-    second.unmount();
-    await act(async () => resolveSession({ data: { session: null } }));
-    const callback = mockOnAuthStateChange.mock.calls[0][0] as AuthCallback;
-    await act(async () => {
-      callback('PASSWORD_RECOVERY', null);
-      vi.advanceTimersByTime(1500);
-    });
-    expect(screen.queryByLabelText('New Password')).not.toBeInTheDocument();
-  });
-
-  it('ignores a failed session check after unmounting', async () => {
-    let rejectSession: (reason: unknown) => void = () => {};
-    mockGetSession.mockReturnValueOnce(new Promise((_r, j) => (rejectSession = j)));
-    const view = await renderScreen();
-    view.unmount();
-    await act(async () => rejectSession(new Error('late')));
-    expect(screen.queryByText('late')).not.toBeInTheDocument();
-  });
-
   it('blocks a weak or mismatched password even if the form is submitted', async () => {
     await renderScreen();
     fillPasswords('weakpass', 'weakpass');

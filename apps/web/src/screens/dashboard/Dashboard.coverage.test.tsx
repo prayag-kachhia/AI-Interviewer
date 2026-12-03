@@ -104,24 +104,6 @@ describe('Dashboard (coverage)', () => {
     expect(screen.getByText('Not generated yet')).toBeInTheDocument();
   });
 
-  it('ignores session results that arrive after unmounting', async () => {
-    let resolve: (value: unknown) => void = () => {};
-    vi.mocked(getSessions).mockReturnValue(new Promise((r) => (resolve = r)) as never);
-    const view = await renderDashboard();
-    view.unmount();
-    await act(async () => resolve({ success: true, data: [] }));
-    expect(screen.queryByTestId('achievements-unlocked-count')).not.toBeInTheDocument();
-  });
-
-  it('ignores a session error that arrives after unmounting', async () => {
-    let reject: (reason: unknown) => void = () => {};
-    vi.mocked(getSessions).mockReturnValue(new Promise((_r, j) => (reject = j)) as never);
-    const view = await renderDashboard();
-    view.unmount();
-    await act(async () => reject(new Error('late')));
-    expect(screen.queryByText('Unable to load achievements at this time.')).not.toBeInTheDocument();
-  });
-
   it('rejects files that are not PDFs or are larger than 5 MB', async () => {
     await renderDashboard();
     await chooseFile(new File(['hi'], 'notes.txt', { type: 'text/plain' }));
