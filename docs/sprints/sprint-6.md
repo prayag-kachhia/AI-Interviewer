@@ -51,12 +51,11 @@ Close the functional, security, and UI gaps surfaced in the 19 Nov / 2 Dec codeb
 | **V-9** *(M5)* | [#187](https://github.com/prayag-kachhia/AI-Interviewer/issues/187) | Ved | PR [#383](https://github.com/prayag-kachhia/AI-Interviewer/pull/383) | Practise a weak topic from the improvement guide |
 | **D-3** *(M5)* | [#44](https://github.com/prayag-kachhia/AI-Interviewer/issues/44) | Ved | PR [#409](https://github.com/prayag-kachhia/AI-Interviewer/pull/409) | README and user guide (`docs/user-guide.md`) |
 
-### Still Open as of 3 Dec 2026 (`16` in Milestone 6 + `3` in Milestone 5)
+### Still Open at Submission (`3` in Milestone 6)
 
-- **Open in Milestone 6 (`16`):**
-  - Fixes & features: `FX-16` (#344, manage resumes, stretch), `FX-18` (#346, compare with last time — PR [#373](https://github.com/prayag-kachhia/AI-Interviewer/pull/373) open, stretch), `FX-20` (#398, Gemini 4 Hydrogen text features).
-  - Testing & final submission: `TS-2` (#348, Kishan), `TS-3` (#349, Ved), `TS-4` (#350, Kishan), `TS-5` (#351, Ved), `TS-6` (#352, Prakriti), `DC-7` (#363, demo video, Rahi), `P-19` (#366, final repo & production touch-ups, Prayag).
-- **Open in Milestone 5 (`3`):** `D-4` (#204, test plan & report).
+- `FX-16` (#344, manage resumes, stretch) and `FX-18` (#346, compare with last time, stretch; PR [#373](https://github.com/prayag-kachhia/AI-Interviewer/pull/373) not merged).
+- `FX-20` (#398, Gemini 4 Hydrogen text features): PR [#400](https://github.com/prayag-kachhia/AI-Interviewer/pull/400) is built and green, but held back from the release until its five-run consistency check passes.
+- Everything else closed on 3 Dec: `TS-2`–`TS-6`, `DC-7` (demo video), `P-19` (final touch-ups) and, in Milestone 5, `D-4` (#204).
 
 ## Who Did What (from PRs & Commits Merged on 2–3 Dec 2026)
 
