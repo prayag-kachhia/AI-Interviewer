@@ -229,7 +229,7 @@ flowchart TD
 
 ### Independent Paths & Test Mapping
 
-P4 is the baseline path; every other path changes one or two of its decisions. P1–P3 and P9 keep the numbers they had before #405, and P11–P14 are the paths #405 added.
+P4 is the baseline path; every other path changes one or two of its decisions. P1–P10 keep the numbers they had in the previous revision of this analysis, and P11–P14 are new in this revision.
 
 | Path | Condition / Decisions Exercised | Exact Test Covering Path |
 |---|---|---|
