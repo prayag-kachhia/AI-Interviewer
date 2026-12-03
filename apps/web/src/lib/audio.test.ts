@@ -234,6 +234,33 @@ describe("audio helpers (Issue #81)", () => {
       expect(mockCtx._sources[0].onended).toBeNull();
       expect(onDrained).not.toHaveBeenCalled();
     });
+
+    it("enqueues ArrayBuffer PCM16 and AudioBuffer directly, skips empty inputs, and handles stop errors", () => {
+      const mockCtx = createMockAudioContext();
+      const queue = new PlaybackQueue(mockCtx as unknown as AudioContext, 24000);
+
+      // Empty inputs are ignored
+      queue.enqueue(new Float32Array(0));
+      queue.enqueue(new ArrayBuffer(0));
+      expect(queue.pendingCount).toBe(0);
+
+      // ArrayBuffer PCM16
+      const pcmBuf = floatTo16BitPCM(new Float32Array([0.25, -0.25]));
+      queue.enqueue(pcmBuf);
+      expect(queue.pendingCount).toBe(1);
+
+      // Direct AudioBuffer
+      const directAudioBuffer = { duration: 0.25, copyToChannel: vi.fn() } as unknown as AudioBuffer;
+      queue.enqueue(directAudioBuffer);
+      expect(queue.pendingCount).toBe(2);
+
+      // Calling stop() when source.stop throws still clears queue
+      mockCtx._sources[0].stop.mockImplementationOnce(() => {
+        throw new Error('InvalidStateError');
+      });
+      queue.stop();
+      expect(queue.pendingCount).toBe(0);
+    });
   });
 
   describe("preferred microphone storage helpers (VI-4, #143)", () => {
@@ -257,6 +284,23 @@ describe("audio helpers (Issue #81)", () => {
       clearPreferredMicId();
       expect(getPreferredMicId()).toBeNull();
       expect(sessionStorage.getItem(PREFERRED_MIC_STORAGE_KEY)).toBeNull();
+    });
+
+    it("degrades gracefully when sessionStorage throws", () => {
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("quota");
+      });
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+
+      expect(getPreferredMicId()).toBeNull();
+      expect(() => setPreferredMicId("mic-1")).not.toThrow();
+      expect(() => clearPreferredMicId()).not.toThrow();
+      vi.restoreAllMocks();
     });
   });
 });

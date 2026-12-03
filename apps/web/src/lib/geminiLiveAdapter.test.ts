@@ -961,4 +961,74 @@ describe('GeminiLiveVoiceAdapter (VI-1, #130)', () => {
       expect(ws.sentMessages).toHaveLength(0);
     });
   });
+
+  describe('lifecycle, audio-worklet failure, sendText guard, and suspended AudioContext edges', () => {
+    it('warns and ignores sendText when WebSocket is not open, and fails if AudioWorklet addModule rejects', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const adapter = new GeminiLiveVoiceAdapter();
+      adapter.sendText('not connected yet');
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('WebSocket is not open'));
+
+      const OrigAudioCtx = MockAudioContext;
+      class FailingWorkletAudioContext extends OrigAudioCtx {
+        override audioWorklet = {
+          addModule: vi.fn().mockRejectedValue(new Error('Worklet 404')),
+        };
+      }
+      vi.stubGlobal('AudioContext', FailingWorkletAudioContext);
+
+      const adapter2 = new GeminiLiveVoiceAdapter();
+      const callbacks2 = makeCallbacks();
+      const connectPromise = adapter2.connect('s-worklet-fail', callbacks2);
+      await vi.waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+      const ws2 = MockWebSocket.instances[0];
+      ws2.simulateOpen();
+      ws2.simulateMessage({ setupComplete: {} });
+      await connectPromise;
+
+      await vi.waitFor(() =>
+        expect(callbacks2.onError).toHaveBeenCalledWith('Worklet 404')
+      );
+      expect(callbacks2.onStateChange).toHaveBeenLastCalledWith('ERROR');
+    });
+
+    it('suspends running AudioContext if paused before connect finishes and resumes suspended AudioContext on connect', async () => {
+      // Case 1: connect while already paused via setPaused(true) after connect starts
+      let resolveToken!: (t: string) => void;
+      vi.mocked(getVoiceToken).mockImplementationOnce(
+        () => new Promise<string>((resolve) => { resolveToken = resolve; })
+      );
+      const adapter1 = new GeminiLiveVoiceAdapter();
+      const callbacks1 = makeCallbacks();
+      const p1 = adapter1.connect('s-paused-connect', callbacks1);
+      adapter1.setPaused(true);
+      // Duplicate setPaused(true) is a no-op
+      adapter1.setPaused(true);
+      resolveToken('tok-paused');
+      await vi.waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+      const ws1 = MockWebSocket.instances[0];
+      ws1.simulateOpen();
+      ws1.simulateMessage({ setupComplete: {} });
+      await p1;
+
+      expect(MockAudioContext.instances[0].suspend).toHaveBeenCalled();
+
+      // Case 2: AudioContext starts suspended and is resumed on normal connect
+      const OrigAudioCtx = MockAudioContext;
+      class SuspendedAudioContext extends OrigAudioCtx {
+        override state: 'running' | 'suspended' = 'suspended';
+      }
+      vi.stubGlobal('AudioContext', SuspendedAudioContext);
+      const adapter2 = new GeminiLiveVoiceAdapter();
+      const callbacks2 = makeCallbacks();
+      const p2 = adapter2.connect('s-suspended-ctx', callbacks2);
+      await vi.waitFor(() => expect(MockWebSocket.instances).toHaveLength(2));
+      const ws2 = MockWebSocket.instances[1];
+      ws2.simulateOpen();
+      ws2.simulateMessage({ setupComplete: {} });
+      await p2;
+
+      expect(MockAudioContext.instances[MockAudioContext.instances.length - 2].resume).toHaveBeenCalled();
+    });
+  });
 });

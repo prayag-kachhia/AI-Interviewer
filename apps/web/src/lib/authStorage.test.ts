@@ -236,5 +236,47 @@ describe('authStorage engine (FR-05: Stay signed in)', () => {
         authStorage.removeItem('any-key');
       }).not.toThrow();
     });
+
+    it('falls back across storages for persistent tokens, PKCE verifiers, and unavailable Storage getters', () => {
+      // Persistent mode falls back to sessionStorage when localStorage lacks the token
+      setStaySignedIn(true);
+      sessionStorage.setItem(AUTH_STORAGE_KEY, 'migrating-session');
+      expect(authStorage.getItem(AUTH_STORAGE_KEY)).toBe('migrating-session');
+
+      // PKCE code verifier reads from localStorage if sessionStorage lacks it
+      const verifierKey = `${AUTH_STORAGE_KEY}-code-verifier`;
+      localStorage.setItem(verifierKey, 'local-verifier');
+      expect(authStorage.getItem(verifierKey)).toBe('local-verifier');
+
+      // PKCE code verifier falls back to memoryStorage when both storages throw on setItem
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('Blocked', 'SecurityError');
+      });
+      authStorage.setItem(verifierKey, 'mem-verifier');
+      localStorage.removeItem(verifierKey);
+      expect(authStorage.getItem(verifierKey)).toBe('mem-verifier');
+      vi.restoreAllMocks();
+
+      // Unavailable window.localStorage / window.sessionStorage getters return null safely
+      const localDesc = Object.getOwnPropertyDescriptor(window, 'localStorage');
+      const sessionDesc = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() {
+          throw new DOMException('Denied', 'SecurityError');
+        },
+      });
+      Object.defineProperty(window, 'sessionStorage', {
+        configurable: true,
+        get() {
+          throw new DOMException('Denied', 'SecurityError');
+        },
+      });
+      expect(getStaySignedIn()).toBe(false);
+      expect(safeGetItem(null, 'k')).toBeNull();
+      expect(safeSetItem(null, 'k', 'v')).toBe(false);
+      if (localDesc) Object.defineProperty(window, 'localStorage', localDesc);
+      if (sessionDesc) Object.defineProperty(window, 'sessionStorage', sessionDesc);
+    });
   });
 });
