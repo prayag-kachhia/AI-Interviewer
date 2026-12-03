@@ -10,6 +10,7 @@ import { InvalidPdfError } from '../services/pdf.service';
 import {
   InvalidRoleError,
   SessionEndedError,
+  SessionExpiredError,
   TurnTextTooLongError,
 } from '../services/session.service';
 import { VoiceProviderTimeoutError } from '../services/voice-provider.service';
@@ -45,6 +46,7 @@ describe('API error responses', () => {
     ['TurnTextTooLongError', new TurnTextTooLongError(), 400],
     ['InvalidPdfError', new InvalidPdfError(), 400],
     ['SessionEndedError', new SessionEndedError(), 409],
+    ['SessionExpiredError', new SessionExpiredError(), 409],
     ['FeedbackRetryConflictError', new FeedbackRetryConflictError(), 409],
     ['VoiceProviderTimeoutError', new VoiceProviderTimeoutError(), 503],
     ['InterviewerTimeoutError', new InterviewerTimeoutError(), 503],

@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type { AxiosAdapter, InternalAxiosRequestConfig } from 'axios';
+import type { MeResponse } from '../types';
 
 const mockGetSession = vi.fn();
 
 vi.mock('./supabase', () => ({
+  isSupabaseConfigured: false,
   supabase: {
     auth: {
       getSession: () => mockGetSession(),
@@ -17,7 +19,6 @@ import api, {
   deleteResumeMatch,
   deleteSession,
   deleteUserAccount,
-  endInterviewSession,
   endSession,
   exportMyData,
   getAdminStats,
@@ -92,6 +93,50 @@ describe('lib/api', () => {
         expect.any(Error)
       );
       expect(capturedConfigs[0].headers.Authorization).toBeUndefined();
+    });
+  });
+
+  describe('getMe', () => {
+    it('requests /auth/me and returns a typed MeResponse', async () => {
+      const payload: MeResponse = {
+        success: true,
+        data: {
+          id: 'user-1',
+          supabaseUserId: 'sb-1',
+          name: 'Ada Lovelace',
+          email: 'ada@example.com',
+          isAdmin: false,
+          githubUsername: 'adalovelace',
+        },
+      };
+
+      const getSpy = vi.spyOn(api, 'get').mockResolvedValueOnce({ data: payload });
+
+      const result = await getMe();
+
+      expect(getSpy).toHaveBeenCalledWith('/auth/me');
+      expect(result).toEqual(payload);
+      expectTypeOf(result).toEqualTypeOf<MeResponse>();
+      if (result.success) {
+        expect(result.data.email).toBe('ada@example.com');
+      }
+    });
+
+    it('narrows error responses when success is false', async () => {
+      const errorPayload: MeResponse = {
+        success: false,
+        message: 'User not found',
+      };
+
+      vi.spyOn(api, 'get').mockResolvedValueOnce({ data: errorPayload });
+
+      const result = await getMe();
+
+      expect(result).toEqual(errorPayload);
+      if (!result.success) {
+        expectTypeOf(result.message).toEqualTypeOf<string>();
+        expect(result.message).toBe('User not found');
+      }
     });
   });
 
@@ -249,9 +294,7 @@ describe('lib/api', () => {
       expect(JSON.parse(capturedConfigs[1].data as string)).toEqual({ remainingSeconds: 95 });
     });
 
-    it('ends session with and without endReason and aliases endInterviewSession', async () => {
-      expect(endInterviewSession).toBe(endSession);
-
+    it('ends session with and without endReason', async () => {
       await endSession('s1');
       expect(capturedConfigs[0].url).toBe('/sessions/s1/end');
       expect(capturedConfigs[0].data).toBeUndefined();

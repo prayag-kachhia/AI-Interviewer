@@ -4,6 +4,8 @@
 
 import { AppError } from '../errors';
 
+export const VOICE_TOKEN_TTL_MINUTES = 20;
+
 export class VoiceProviderTimeoutError extends AppError {
   constructor(message = 'Voice service unavailable, try again') {
     super(503, message);
@@ -58,7 +60,7 @@ export async function mintVoiceToken(options: VoiceProviderOptions = {}): Promis
 
   const requestBody: Record<string, unknown> = {
     uses: 1, // Single-use session
-    expireTime: new Date(now + 30 * 60 * 1000).toISOString(), // 30 min duration
+    expireTime: new Date(now + VOICE_TOKEN_TTL_MINUTES * 60 * 1000).toISOString(), // 20 min duration
     newSessionExpireTime: new Date(now + 2 * 60 * 1000).toISOString(), // Must start within 2 min
   };
 

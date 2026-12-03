@@ -7,7 +7,6 @@ import {
   isValidResourceId,
   getResourcesByTopic,
   getResourceById,
-  normalizeTopic,
   type LearningResource,
 } from '../data/resources';
 
@@ -55,16 +54,6 @@ export const TopicPlanSchema = z.object({
 });
 export type TopicPlan = z.infer<typeof TopicPlanSchema>;
 
-export const RoadmapItemSchema = z.object({
-  id: z.string(),
-  topic: z.enum(INSIGHT_TOPICS),
-  score: z.number().int().min(1).max(5),
-  action: z.string(),
-  resourceId: z.string(),
-  completed: z.boolean().default(false),
-});
-export type RoadmapItem = z.infer<typeof RoadmapItemSchema>;
-
 export class InvalidResourceIdError extends Error {
   constructor(public readonly resourceId: string) {
     super(`Unknown resource id '${resourceId}' is not a vetted learning resource`);
@@ -77,76 +66,6 @@ export function validateResourceId(resourceId: string): string {
     throw new InvalidResourceIdError(resourceId);
   }
   return resourceId;
-}
-
-export function validatePlanAction(action: {
-  id?: string;
-  action: string;
-  resourceId: string;
-  completed?: boolean;
-}): PlanAction {
-  if (!action.resourceId || !isValidResourceId(action.resourceId)) {
-    throw new InvalidResourceIdError(action.resourceId ?? 'undefined');
-  }
-  return {
-    id: action.id ?? `${action.resourceId}-action`,
-    action: action.action,
-    resourceId: action.resourceId,
-    completed: action.completed ?? false,
-  };
-}
-
-export function validateTopicPlan(item: {
-  id?: string;
-  topic: string;
-  score: number;
-  summary?: string;
-  action?: string;
-  resourceId?: string;
-  actions?: Array<{
-    id?: string;
-    action: string;
-    resourceId: string;
-    completed?: boolean;
-  }>;
-}): TopicPlan {
-  const normalizedTopic = normalizeTopic(item.topic);
-  if (!normalizedTopic) {
-    throw new Error(`Invalid topic: ${item.topic}`);
-  }
-  if (item.resourceId && !isValidResourceId(item.resourceId)) {
-    throw new InvalidResourceIdError(item.resourceId);
-  }
-  const validatedActions: PlanAction[] = [];
-  if (Array.isArray(item.actions) && item.actions.length > 0) {
-    for (const act of item.actions) {
-      validatedActions.push(validatePlanAction(act));
-    }
-  } else if (item.action && item.resourceId) {
-    validatedActions.push(
-      validatePlanAction({
-        id: item.id ?? `${item.resourceId}-action`,
-        action: item.action,
-        resourceId: item.resourceId,
-      })
-    );
-  }
-  return {
-    id: item.id,
-    topic: normalizedTopic as InsightTopic,
-    score: item.score,
-    summary: item.summary,
-    action: item.action ?? validatedActions[0]?.action,
-    resourceId: item.resourceId ?? validatedActions[0]?.resourceId,
-    actions: validatedActions,
-  };
-}
-
-export function validateImprovementPlanRoadmap(plan: unknown[]): TopicPlan[] {
-  if (!Array.isArray(plan)) {
-    throw new Error('Improvement plan roadmap must be an array');
-  }
-  return plan.map((item) => validateTopicPlan(item as any));
 }
 
 export const WEAKNESS_THRESHOLD = 3;
@@ -206,26 +125,6 @@ export function generateImprovementPlan(
       actions,
     };
   });
-}
-
-/**
- * Flattens a TopicPlan array into a flat list of RoadmapItem steps.
- */
-export function flattenPlan(plan: TopicPlan[]): RoadmapItem[] {
-  const items: RoadmapItem[] = [];
-  for (const p of plan) {
-    for (const act of p.actions) {
-      items.push({
-        id: act.id,
-        topic: p.topic,
-        score: p.score,
-        action: act.action,
-        resourceId: act.resourceId,
-        completed: act.completed ?? false,
-      });
-    }
-  }
-  return items;
 }
 
 export interface GenerateResult {

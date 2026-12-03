@@ -11,6 +11,24 @@ export const THEMES: { id: Theme; label: string }[] = [
 
 const isTheme = (value: string | null): value is Theme => THEMES.some((t) => t.id === value);
 
+const readStoredTheme = (): string | null => {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem('theme') : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeStoredTheme = (theme: Theme): void => {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('theme', theme);
+    }
+  } catch {
+    // Storage blocked or quota exceeded; theme still updates in memory and on <html>.
+  }
+};
+
 export interface ThemeContextType {
   theme: Theme;
   setTheme: (theme: Theme) => void;
@@ -25,7 +43,7 @@ const ThemeContext = createContext<ThemeContextType>({
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setThemeState] = useState<Theme>(() => {
-    const saved = localStorage.getItem('theme');
+    const saved = readStoredTheme();
     if (isTheme(saved)) {
       return saved;
     }
@@ -40,7 +58,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const root = document.documentElement;
     root.classList.toggle('dark', theme !== 'light'); // Tailwind's dark: variant; Graphite is dark too
     root.classList.toggle('graphite', theme === 'graphite');
-    localStorage.setItem('theme', theme);
+    writeStoredTheme(theme);
   }, [theme]);
 
   const setTheme = (newTheme: Theme) => {

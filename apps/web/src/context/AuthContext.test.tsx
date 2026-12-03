@@ -73,6 +73,7 @@ describe('AuthContext - GitHub OAuth and Identity Linking', () => {
       data: { subscription: { unsubscribe: vi.fn() } },
     });
     mockSignInWithOAuth.mockResolvedValue({ error: null });
+    mockSignOut.mockResolvedValue({ error: null });
     mockLinkIdentity.mockResolvedValue({ data: { url: 'https://github.com/login/oauth/authorize' }, error: null });
     mockGetUserIdentities.mockResolvedValue({
       data: { identities: [] },
@@ -313,7 +314,14 @@ describe('AuthContext - GitHub OAuth and Identity Linking', () => {
     beforeEach(() => {
       vi.mocked(api.getMe).mockResolvedValue({
         success: true,
-        data: { id: 'u1', email: 'test@example.com', name: 'Test User', isAdmin: true },
+        data: {
+          id: 'u1',
+          supabaseUserId: 'sb-1',
+          email: 'test@example.com',
+          name: 'Test User',
+          isAdmin: true,
+          githubUsername: null,
+        },
       });
       vi.mocked(api.deleteUserAccount).mockResolvedValue({
         success: true,
@@ -345,7 +353,14 @@ describe('AuthContext - GitHub OAuth and Identity Linking', () => {
       // Switching to another user resets sync cache and re-syncs
       vi.mocked(api.getMe).mockResolvedValueOnce({
         success: true,
-        data: { id: 'u2', email: 'u2@example.com', name: 'User Two', isAdmin: false },
+        data: {
+          id: 'u2',
+          supabaseUserId: 'sb-2',
+          email: 'u2@example.com',
+          name: 'User Two',
+          isAdmin: false,
+          githubUsername: null,
+        },
       });
       await act(async () => {
         authCallback?.('USER_UPDATED', {
@@ -438,14 +453,24 @@ describe('AuthContext - GitHub OAuth and Identity Linking', () => {
       expect(await result.current.signUp('Jane', 'j@b.com', 'pw')).toMatchObject({ success: true, needsVerification: true });
 
       // Session exists, but getMe returns success: false -> signs out
-      vi.mocked(api.getMe).mockResolvedValueOnce({ success: false, data: null });
+      vi.mocked(api.getMe).mockResolvedValueOnce({ success: false, message: 'Profile not found' });
       mockSignUp.mockResolvedValueOnce({ data: { user: { id: 'u1', identities: [{}] }, session: { access_token: 't' } }, error: null });
       const syncFailRes = await result.current.signUp('Jane', 'j@b.com', 'pw');
       expect(syncFailRes.success).toBe(false);
       expect(mockSignOut).toHaveBeenCalled();
 
       // Session exists & getMe succeeds
-      vi.mocked(api.getMe).mockResolvedValueOnce({ success: true, data: { id: 'u1', email: 'j@b.com', name: 'Jane' } });
+      vi.mocked(api.getMe).mockResolvedValueOnce({
+        success: true,
+        data: {
+          id: 'u1',
+          supabaseUserId: 'sb-1',
+          email: 'j@b.com',
+          name: 'Jane',
+          isAdmin: false,
+          githubUsername: null,
+        },
+      });
       mockSignUp.mockResolvedValueOnce({ data: { user: { id: 'u1', identities: [{}] }, session: { access_token: 't' } }, error: null });
       let okRes: any;
       await act(async () => {
@@ -556,6 +581,185 @@ describe('AuthContext - GitHub OAuth and Identity Linking', () => {
       expect(await result.current.resendOtp('a@b.com')).toEqual({ success: false, message: 'Too many requests' });
       mockResend.mockRejectedValueOnce(new Error('Resend crash'));
       expect(await result.current.resendOtp('a@b.com')).toEqual({ success: false, message: 'Resend crash' });
+    });
+  });
+
+  describe('deleteAccount', () => {
+    it('completes signOut and clears auth state before invoking onDeleted once', async () => {
+      const mockUser = {
+        id: 'u-del-1',
+        email: 'delete@example.com',
+        user_metadata: { full_name: 'Delete User' },
+      };
+
+      mockGetSession.mockResolvedValueOnce({
+        data: { session: { user: mockUser, access_token: 'token-1' } },
+        error: null,
+      });
+
+      const api = await import('../lib/api');
+      const events: string[] = [];
+
+      localStorage.setItem('selectedRole', 'software-engineer');
+      sessionStorage.setItem('selectedRole', 'software-engineer');
+      localStorage.setItem('sb-ai-interviewer-auth-token', '{"access_token":"token-1"}');
+
+      let resolveSignOut!: () => void;
+      mockSignOut.mockImplementationOnce(
+        () =>
+          new Promise<{ error: null }>((resolve) => {
+            events.push('signOut:start');
+            resolveSignOut = () => {
+              events.push('signOut:end');
+              resolve({ error: null });
+            };
+          })
+      );
+
+      vi.mocked(api.deleteUserAccount).mockImplementationOnce(async () => {
+        events.push('deleteUserAccount');
+        return { success: true, message: 'Account deleted' };
+      });
+
+      const { result } = renderHook(() => useAuth(), { wrapper });
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(result.current.user?.id).toBe('u-del-1');
+
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let storageAtCallback: {
+        localRole: string | null;
+        sessionRole: string | null;
+        authToken: string | null;
+      } | null = null;
+
+      const onDeleted = vi.fn(() => {
+        events.push('onDeleted');
+        storageAtCallback = {
+          localRole: localStorage.getItem('selectedRole'),
+          sessionRole: sessionStorage.getItem('selectedRole'),
+          authToken: localStorage.getItem('sb-ai-interviewer-auth-token'),
+        };
+      });
+
+      let deletePromise!: Promise<{ success: boolean; message?: string }>;
+      await act(async () => {
+        deletePromise = result.current.deleteAccount(onDeleted);
+        await Promise.resolve();
+      });
+
+      // onDeleted must not fire while signOut is still pending.
+      expect(events).toEqual(['deleteUserAccount', 'signOut:start']);
+      expect(onDeleted).not.toHaveBeenCalled();
+
+      let response!: { success: boolean; message?: string };
+      await act(async () => {
+        resolveSignOut();
+        response = await deletePromise;
+      });
+
+      expect(response).toEqual({ success: true, message: 'Account deleted' });
+      expect(events).toEqual(['deleteUserAccount', 'signOut:start', 'signOut:end', 'onDeleted']);
+      expect(onDeleted).toHaveBeenCalledTimes(1);
+      expect(storageAtCallback).toEqual({
+        localRole: null,
+        sessionRole: null,
+        authToken: null,
+      });
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+      expect(result.current.user).toBeNull();
+
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('still clears local auth state and invokes onDeleted once when signOut throws', async () => {
+      const mockUser = {
+        id: 'u-del-2',
+        email: 'delete-err@example.com',
+        user_metadata: { full_name: 'Delete Err User' },
+      };
+
+      mockGetSession.mockResolvedValueOnce({
+        data: { session: { user: mockUser, access_token: 'token-2' } },
+        error: null,
+      });
+
+      const api = await import('../lib/api');
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      localStorage.setItem('selectedRole', 'backend-engineer');
+      sessionStorage.setItem('selectedRole', 'backend-engineer');
+      localStorage.setItem('sb-ai-interviewer-auth-token', '{"access_token":"token-2"}');
+
+      mockSignOut.mockRejectedValueOnce(new Error('Sign out network failure'));
+      vi.mocked(api.deleteUserAccount).mockResolvedValueOnce({
+        success: true,
+        message: 'Account deleted',
+      });
+
+      const { result } = renderHook(() => useAuth(), { wrapper });
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(result.current.user?.id).toBe('u-del-2');
+
+      const onDeleted = vi.fn();
+      let response!: { success: boolean; message?: string };
+      await act(async () => {
+        response = await result.current.deleteAccount(onDeleted);
+      });
+
+      expect(response).toEqual({ success: true, message: 'Account deleted' });
+      expect(localStorage.getItem('selectedRole')).toBeNull();
+      expect(sessionStorage.getItem('selectedRole')).toBeNull();
+      expect(localStorage.getItem('sb-ai-interviewer-auth-token')).toBeNull();
+      expect(result.current.user).toBeNull();
+      expect(onDeleted).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).not.toHaveBeenCalledWith(
+        'Post-deletion navigation failed:',
+        expect.anything()
+      );
+
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('preserves user and does not sign out or invoke onDeleted when deletion API fails', async () => {
+      const mockUser = {
+        id: 'u-del-3',
+        email: 'delete-fail@example.com',
+        user_metadata: { full_name: 'Delete Fail User' },
+      };
+
+      mockGetSession.mockResolvedValueOnce({
+        data: { session: { user: mockUser, access_token: 'token-3' } },
+        error: null,
+      });
+
+      const api = await import('../lib/api');
+      vi.mocked(api.deleteUserAccount).mockRejectedValueOnce({
+        response: { status: 500, data: { message: 'Delete failed on server' } },
+      });
+
+      const { result } = renderHook(() => useAuth(), { wrapper });
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(result.current.user?.id).toBe('u-del-3');
+
+      const onDeleted = vi.fn();
+      let response!: { success: boolean; message?: string };
+      await act(async () => {
+        response = await result.current.deleteAccount(onDeleted);
+      });
+
+      expect(response).toEqual({ success: false, message: 'Delete failed on server' });
+      expect(mockSignOut).not.toHaveBeenCalled();
+      expect(onDeleted).not.toHaveBeenCalled();
+      expect(result.current.user?.id).toBe('u-del-3');
     });
   });
 });

@@ -1,3 +1,4 @@
+
 export type {
   CandidateProfile,
   Role,
@@ -16,7 +17,15 @@ export type {
   GitHubContributionsSummary,
   GitHubContributionSummaryItem,
 } from '@interview/contracts';
-import type { CandidateProfile, Role, Session, Turn, ImprovementPlan, CategoryScore, ResumeMatch } from '@interview/contracts';
+
+import type {
+  CandidateProfile,
+  Role,
+  Session,
+  Turn,
+  CategoryScore,
+  ResumeMatch,
+} from '@interview/contracts';
 
 export interface User {
   id: string;
@@ -24,14 +33,24 @@ export interface User {
   email: string;
 }
 
-export interface AuthResponse {
-  success: boolean;
-  message?: string;
-  data?: {
-    token: string;
-    user: User;
-  };
+export interface MeProfile {
+  id: string;
+  supabaseUserId: string | null;
+  name: string;
+  email: string;
+  isAdmin: boolean;
+  githubUsername: string | null;
 }
+
+export type MeResponse =
+  | {
+      success: true;
+      data: MeProfile;
+    }
+  | {
+      success: false;
+      message: string;
+    };
 
 export interface ResumeData {
   resumeId: string;
@@ -93,10 +112,10 @@ export interface TurnResponse {
   data?: TurnData;
 }
 
-export interface InsightsResponse {
+export interface TurnsListResponse {
   success: boolean;
   message?: string;
-  data?: ImprovementPlan;
+  data?: TurnData[];
 }
 
 // ---------------------------------------------------------------------------
