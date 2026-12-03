@@ -5,6 +5,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router";
 import { Login } from "./Login";
+import { ProtectedRoute } from "../../components/ProtectedRoute";
+import { Profile } from "../profile/Profile";
 import { AuthProvider, useAuth } from "../../context/AuthContext";
 import { ThemeProvider } from "../../context/ThemeContext";
 import { getStaySignedIn, clearAuthStorage, STAY_SIGNED_IN_KEY } from "../../lib/authStorage";
@@ -46,6 +48,18 @@ vi.mock("../../lib/supabase", () => ({
 vi.mock("../../lib/api", () => ({
   getMe: vi.fn().mockResolvedValue({ success: true, data: { id: "u1", email: "test@example.com", name: "Test User" } }),
   deleteUserAccount: vi.fn().mockResolvedValue({ success: true }),
+  getLatestResume: vi.fn().mockResolvedValue(null),
+  exportMyData: vi.fn(),
+  getMyGithubContributions: vi.fn().mockResolvedValue({
+    linked: false,
+    login: null,
+    pending: false,
+    fetchedAt: null,
+    meaningfulCount: 0,
+    repoCount: 0,
+    repositories: [],
+    contributions: [],
+  }),
 }));
 
 describe("Login Screen - Google Sign In Button Visibility", () => {
@@ -1474,5 +1488,222 @@ describe("Login Screen - Stay Signed In (FR-05 / Issue #198)", () => {
     });
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("navigates from Profile to Login and keeps the deletion success message visible after clearing auth state", async () => {
+    const mockUser = {
+      id: "profile-del-user",
+      email: "profile-delete@example.com",
+      user_metadata: { full_name: "Profile Delete User" },
+      identities: [{ provider: "email" }],
+    };
+
+    localStorage.setItem("selectedRole", "software-engineer");
+    sessionStorage.setItem("selectedRole", "software-engineer");
+
+    mockGetSession.mockResolvedValueOnce({
+      data: { session: { user: mockUser, access_token: "mock-token" } },
+      error: null,
+    });
+
+    let authStateCallback: ((event: string, session: null) => void) | undefined;
+    mockOnAuthStateChange.mockImplementationOnce((callback: (event: string, session: null) => void) => {
+      authStateCallback = callback;
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    });
+
+    // Simulate real Supabase signOut emitting SIGNED_OUT before resolving.
+    mockSignOut.mockImplementationOnce(async () => {
+      authStateCallback?.("SIGNED_OUT", null);
+      await Promise.resolve();
+      return { error: null };
+    });
+
+    const api = await import("../../lib/api");
+    vi.mocked(api.getMe).mockResolvedValueOnce({
+      success: true,
+      data: {
+        id: "profile-del-user",
+        email: "profile-delete@example.com",
+        name: "Profile Delete User",
+      },
+    });
+    vi.mocked(api.deleteUserAccount).mockResolvedValueOnce({
+      success: true,
+      message: "Account deleted successfully",
+    });
+
+    render(
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={["/profile"]}>
+            <Routes>
+              <Route path="/login" element={<Login />} />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/profile" element={<Profile />} />
+                <Route path="/dashboard" element={<div>Dashboard Route</div>} />
+                <Route path="/new-interview" element={<div>New Interview Route</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    );
+
+    const deleteBtn = await screen.findByRole("button", { name: /^delete account$/i });
+    fireEvent.click(deleteBtn);
+    const confirmInput = await screen.findByLabelText(/type DELETE to confirm account deletion/i);
+    fireEvent.change(confirmInput, { target: { value: "DELETE" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /yes, delete everything/i }));
+    });
+
+    expect(api.deleteUserAccount).toHaveBeenCalledTimes(1);
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByText("Your account and all associated data have been permanently deleted.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Dashboard Route")).not.toBeInTheDocument();
+    expect(screen.queryByText("New Interview Route")).not.toBeInTheDocument();
+    expect(localStorage.getItem("selectedRole")).toBeNull();
+    expect(sessionStorage.getItem("selectedRole")).toBeNull();
+  });
+
+  it("still navigates from Profile to Login with the deletion success message when signOut throws", async () => {
+    const mockUser = {
+      id: "profile-del-err-user",
+      email: "profile-delete-err@example.com",
+      user_metadata: { full_name: "Profile Delete Err User" },
+      identities: [{ provider: "email" }],
+    };
+
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    localStorage.setItem("selectedRole", "backend-engineer");
+
+    mockGetSession.mockResolvedValueOnce({
+      data: { session: { user: mockUser, access_token: "mock-token" } },
+      error: null,
+    });
+
+    const api = await import("../../lib/api");
+    vi.mocked(api.getMe).mockResolvedValueOnce({
+      success: true,
+      data: {
+        id: "profile-del-err-user",
+        email: "profile-delete-err@example.com",
+        name: "Profile Delete Err User",
+      },
+    });
+    vi.mocked(api.deleteUserAccount).mockResolvedValueOnce({
+      success: true,
+      message: "Account deleted successfully",
+    });
+    mockSignOut.mockRejectedValueOnce(new Error("Supabase signOut failed"));
+
+    render(
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={["/profile"]}>
+            <Routes>
+              <Route path="/login" element={<Login />} />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/profile" element={<Profile />} />
+                <Route path="/dashboard" element={<div>Dashboard Route</div>} />
+                <Route path="/new-interview" element={<div>New Interview Route</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    );
+
+    const deleteBtn = await screen.findByRole("button", { name: /^delete account$/i });
+    fireEvent.click(deleteBtn);
+    const confirmInput = await screen.findByLabelText(/type DELETE to confirm account deletion/i);
+    fireEvent.change(confirmInput, { target: { value: "DELETE" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /yes, delete everything/i }));
+    });
+
+    expect(
+      await screen.findByText("Your account and all associated data have been permanently deleted.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Dashboard Route")).not.toBeInTheDocument();
+    expect(localStorage.getItem("selectedRole")).toBeNull();
+
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("navigates from Profile to Login with the deletion success message when signOut emits SIGNED_OUT synchronously before resolving", async () => {
+    const mockUser = {
+      id: "profile-del-sync-user",
+      email: "profile-delete-sync@example.com",
+      user_metadata: { full_name: "Profile Delete Sync User" },
+      identities: [{ provider: "email" }],
+    };
+
+    mockGetSession.mockResolvedValueOnce({
+      data: { session: { user: mockUser, access_token: "mock-token" } },
+      error: null,
+    });
+
+    let authStateCallback: ((event: string, session: null) => void) | undefined;
+    mockOnAuthStateChange.mockImplementationOnce((callback: (event: string, session: null) => void) => {
+      authStateCallback = callback;
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    });
+
+    mockSignOut.mockImplementationOnce(async () => {
+      authStateCallback?.("SIGNED_OUT", null);
+      return { error: null };
+    });
+
+    const api = await import("../../lib/api");
+    vi.mocked(api.getMe).mockResolvedValueOnce({
+      success: true,
+      data: {
+        id: "profile-del-sync-user",
+        email: "profile-delete-sync@example.com",
+        name: "Profile Delete Sync User",
+      },
+    });
+    vi.mocked(api.deleteUserAccount).mockResolvedValueOnce({
+      success: true,
+      message: "Account deleted successfully",
+    });
+
+    render(
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={["/profile"]}>
+            <Routes>
+              <Route path="/login" element={<Login />} />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/profile" element={<Profile />} />
+                <Route path="/dashboard" element={<div>Dashboard Route</div>} />
+                <Route path="/new-interview" element={<div>New Interview Route</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    );
+
+    const deleteBtn = await screen.findByRole("button", { name: /^delete account$/i });
+    fireEvent.click(deleteBtn);
+    const confirmInput = await screen.findByLabelText(/type DELETE to confirm account deletion/i);
+    fireEvent.change(confirmInput, { target: { value: "DELETE" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /yes, delete everything/i }));
+    });
+
+    expect(
+      await screen.findByText("Your account and all associated data have been permanently deleted.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Dashboard Route")).not.toBeInTheDocument();
+    expect(screen.queryByText("New Interview Route")).not.toBeInTheDocument();
   });
 });
