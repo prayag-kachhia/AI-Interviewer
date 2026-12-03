@@ -1,6 +1,6 @@
 # White-Box Test Design Document (TS-4)
 
-> **Scope:** Basis-path white-box analysis, control-flow graphs (CFGs), cyclomatic complexity ($V(G) = E - N + 2 = P + 1$), independent path mappings, and measured statement/branch coverage after **TS-2** on `origin/main` (`44cadf4`).  
+> **Scope:** Basis-path white-box analysis, control-flow graphs (CFGs), cyclomatic complexity ($V(G) = E - N + 2 = P + 1$), independent path mappings, and measured statement/branch coverage with the TS-2 and TS-4 white-box suites on top of `origin/main` `fe2c460`, which includes the #405 changes to `addTurn` and `endSession`.  
 > **Measurement Tool:** Vitest `v5.0.2` + `@vitest/coverage-v8@5.0.2` (external `@interview/contracts` measured with `--coverage.allowExternal=true`).
 
 ## 0. Reproducible Coverage Commands
@@ -15,7 +15,7 @@ bun x vitest run src/ --coverage --coverage.provider=v8 --coverage.exclude="src/
 bun x vitest run src/__tests__/whitebox-services.test.ts src/__tests__/resume-match.test.ts src/__tests__/contracts.test.ts --coverage --coverage.provider=v8 --coverage.allowExternal=true --coverage.include="**/packages/contracts/src/index.ts" --coverage.reporter=text --coverage.reporter=json
 ```
 
-Per-function statement and branch counts below are sliced directly from the generated V8 `coverage/coverage-final.json` (`statementMap` and `branchMap` entries within each function's line range).
+Per-function statement and branch counts below are sliced directly from the generated V8 `coverage/coverage-final.json`: the `statementMap` and `branchMap` entries that start inside each function, from its declaration line to its closing brace as `fnMap` gives them, with each branch arm counted once. Command 2 rewrites `coverage/coverage-final.json`, so slice functions 1–5 before running it. On this branch command 1 ran `43` test files (`39` passed, `4` skipped; `966` tests passed, `26` skipped) and command 2 ran `3` files (`83` tests passed).
 
 ---
 
@@ -25,12 +25,12 @@ Per-function statement and branch counts below are sliced directly from the gene
 |---|---|---|---:|---:|---:|---:|
 | 1 | `isTransientError` | `apps/api/src/services/job-queue.service.ts:356-380` | 5 | 5 | `100.00%` (`11/11`) | `100.00%` (`19/19`) |
 | 2 | `calculateRateLimitRetryAt` | `apps/api/src/services/job-queue.service.ts:334-345` | 2 | 2 | `100.00%` (`4/4`) | `100.00%` (`6/6`) |
-| 3 | `endSession` | `apps/api/src/services/session.service.ts:322-349` | 3 | 3 | `100.00%` (`5/5`) | `100.00%` (`4/4`) |
-| 4 | `addTurn` | `apps/api/src/services/session.service.ts:244-315` | 10 | 10 | `96.00%` (`24/25`)* | `100.00%` (`25/25`) |
-| 5 | `evaluateTranscript` (result validation) | `apps/api/src/services/evaluator.service.ts:324-446` | 23 | 23 | `100.00%` (`59/59`) | `100.00%` (`55/55`) |
-| 6 | `calculateResumeMatchOverallScore` | `packages/contracts/src/index.ts:405-467` | 9 | 9 | `100.00%` (`30/30`) | `100.00%` (`17/17`) |
+| 3 | `endSession` | `apps/api/src/services/session.service.ts:449-500` | 6 | 6 | `100.00%` (`12/12`) | `100.00%` (`12/12`) |
+| 4 | `addTurn` | `apps/api/src/services/session.service.ts:365-442` | 14 | 14 (13 feasible) | `96.15%` (`25/26`)* | `100.00%` (`27/27`) |
+| 5 | `evaluateTranscript` (result validation) | `apps/api/src/services/evaluator.service.ts:307-452` (CFG: `L324-L446`) | 23 | 23 | `100.00%` (`73/73`) | `100.00%` (`66/66`) |
+| 6 | `calculateResumeMatchOverallScore` | `packages/contracts/src/index.ts:449-511` | 9 | 9 | `100.00%` (`30/30`) | `100.00%` (`17/17`) |
 
-\* In `addTurn`, line 314 (`throw new Error('Failed to record turn after retrying on unique-index conflict')`) is an unreachable TypeScript loop-exhaustion fallback because the final iteration (`attempt === MAX_RETRIES - 1`) rethrows the Prisma error directly on line 310. All `25/25` runtime branches are covered.
+\* In `addTurn`, line 440 (`throw new Error('Failed to record turn after retrying on unique-index conflict')`) cannot run: on the final iteration (`attempt === MAX_RETRIES - 1`) the catch block rethrows the Prisma error on line 436 instead of continuing, so the loop never exits normally. It is the infeasible path P10 in section 4, and no test can cover it without changing `session.service.ts`. All `25` reachable statements and all `27/27` branch arms are covered.
 
 ---
 
@@ -113,44 +113,63 @@ flowchart TD
 
 ## 3. `endSession`
 
-- **Source:** [`apps/api/src/services/session.service.ts`](../../apps/api/src/services/session.service.ts#L322-L349)
-- **Measured Coverage:** Statements `5/5` (`100.00%`), Branches `4/4` (`100.00%`)
+- **Source:** [`apps/api/src/services/session.service.ts`](../../apps/api/src/services/session.service.ts#L449-L500)
+- **Measured Coverage:** Statements `12/12` (`100.00%`), Branches `12/12` (`100.00%`)
+
+Since #405, `endSession` ends the session with a conditional `updateMany` (`status: 'LIVE'` to `'ENDED'`) inside one `$transaction`, so when two requests race only the one whose update matches the row enqueues the `session.ended` job. The `??` fallbacks that decide which object is returned are drawn as decisions (`D4`, `D5`). `endReason ?? null` only picks the value that gets stored, so it is not drawn, but both of its arms count in the measured branches.
 
 ### Control-Flow Graph
 
 ```mermaid
 flowchart TD
-  Start(["Start (sessionId, userId, endReason)"]) --> S1["getOwnedSession(sessionId, userId)"]
-  S1 --> D1{"D1: owned session found"}
+  Start(["Start (sessionId, userId, endReason)"]) --> D1{"D1: getOwnedSession finds an owned session"}
   D1 -- "False" --> Err404["throw NotFoundError (404)"]
   Err404 --> Exit(["Exit"])
   D1 -- "True" --> D2{"D2: session.status === 'ENDED'"}
-  D2 -- "True" --> R1["return session (idempotent)"]
+  D2 -- "True" --> R1["return session (idempotent, no $transaction)"]
   R1 --> Exit
-  D2 -- "False" --> S2["$transaction: session.update(ENDED, endReason ?? null) + job.create(session.ended)"]
-  S2 --> Exit
+  D2 -- "False" --> S1["endedAt = new Date(); $transaction: tx.session.updateMany where status is LIVE"]
+  S1 --> D3{"D3: updateResult.count === 0"}
+  D3 -- "True" --> S2["currentSession = tx.session.findFirst(id, userId)"]
+  S2 --> D4{"D4: currentSession found"}
+  D4 -- "True" --> R2["return currentSession"]
+  D4 -- "False" --> R3["return pre-read session"]
+  R2 --> Exit
+  R3 --> Exit
+  D3 -- "False" --> S3["tx.job.create(session.ended, pending); updatedSession = tx.session.findFirst(id, userId)"]
+  S3 --> D5{"D5: updatedSession found"}
+  D5 -- "True" --> R4["return updatedSession"]
+  D5 -- "False" --> R5["return ENDED copy of session (endedAt, endReason ?? null)"]
+  R4 --> Exit
+  R5 --> Exit
 ```
 
 ### Cyclomatic Complexity
 
-- Nodes ($N$) = `8`, Edges ($E$) = `9`, Predicate nodes ($P$) = `2` (`D1`, `D2`)
-- $V(G) = E - N + 2 = 9 - 8 + 2 = 3$
-- $V(G) = P + 1 = 2 + 1 = 3$
+- Nodes ($N$) = `16`, Edges ($E$) = `20`, Predicate nodes ($P$) = `5` (`D1`–`D5`)
+- $V(G) = E - N + 2 = 20 - 16 + 2 = 6$
+- $V(G) = P + 1 = 5 + 1 = 6$
 
 ### Independent Paths & Test Mapping
 
 | Path | Node Sequence | Outcome | Exact Test Covering Path |
 |---|---|---|---|
-| **P1** | `Start -> S1 -> D1(F) -> Err404 -> Exit` | Throws `NotFoundError` (`404`) when missing or owned by another user | `session.test.ts` → `TEST 4: authenticated user can access their own session and turns, while another user gets 404` |
-| **P2** | `Start -> S1 -> D1(T) -> D2(T) -> R1 -> Exit` | Idempotent return without second `$transaction` or duplicate job | `session.test.ts` → `TEST 12: handles duplicate end-session requests idempotently without creating duplicate jobs` & `whitebox-services.test.ts` → `endSession: returns idempotently without $transaction when already ENDED (TS-4 P2)` |
-| **P3** | `Start -> S1 -> D1(T) -> D2(F) -> S2 -> Exit` | Atomically marks session `ENDED` (with `endReason` or `null`) and creates pending `session.ended` job | `session.test.ts` → `TEST 9`, `TEST 10`, `TEST 11`, `accepts a valid endReason and records it on the session (K-10, FR-19)`, `allows candidate to decline giving an endReason and stores null (K-10)` |
+| **P1** | `Start -> D1(F) -> Err404 -> Exit` | Throws `NotFoundError` (`404`) for a missing session or another user's session; no `$transaction` | `session.test.ts` → `returns 404 when ending another user's session` |
+| **P2** | `Start -> D1(T) -> D2(T) -> R1 -> Exit` | Already `ENDED`: returns it as is, with no `$transaction` and no second job | `whitebox-services.test.ts` → `endSession: returns idempotently without $transaction when already ENDED (TS-4 P2)` & `session.test.ts` → `TEST 12: handles duplicate end-session requests idempotently without creating duplicate jobs` |
+| **P3** | `Start -> D1(T) -> D2(F) -> S1 -> D3(F) -> S3 -> D5(T) -> R4 -> Exit` | The update matches (`count === 1`): one pending `session.ended` job is created and the re-read `ENDED` row is returned (with `endReason` or `null`) | `session.test.ts` → `TEST 9: changes session status to ENDED and sets endedAt`, `TEST 10: creates a session.ended job with pending status when ending a session`, `accepts a valid endReason and records it on the session (K-10, FR-19)`, `allows candidate to decline giving an endReason and stores null (K-10, FR-19)` |
+| **P4** | `Start -> D1(T) -> D2(F) -> S1 -> D3(T) -> S2 -> D4(T) -> R2 -> Exit` | Lost race: another request ended the session after the read, so the update matches nothing; returns the row as the other request left it, with no job | `whitebox-services.test.ts` → `endSession: returns the re-read row without a job when a concurrent request ended it first (TS-4 P4)` |
+| **P5** | `Start -> D1(T) -> D2(F) -> S1 -> D3(T) -> S2 -> D4(F) -> R3 -> Exit` | Lost race and the row is gone when re-read: returns the session read at the start, with no job | `whitebox-services.test.ts` → `endSession: falls back to the pre-read session when the lost-race re-read finds no row (TS-4 P5)` |
+| **P6** | `Start -> D1(T) -> D2(F) -> S1 -> D3(F) -> S3 -> D5(F) -> R5 -> Exit` | The update matches and the job is created, but the re-read finds no row: returns an `ENDED` copy of the pre-read session with `endedAt` and `endReason` (or `null` when none is given) | `whitebox-services.test.ts` → `endSession: builds the ENDED session when the post-update re-read finds no row (TS-4 P6)` |
 
 ---
 
-## 4. `addTurn` (Turn Validation, Typed-Mode Integrity & Concurrency Retry)
+## 4. `addTurn` (Row Lock, Session State, Typed-Mode Integrity & Concurrency Retry)
 
-- **Source:** [`apps/api/src/services/session.service.ts`](../../apps/api/src/services/session.service.ts#L244-L315)
-- **Measured Coverage:** Statements `24/25` (`96.00%`), Branches `25/25` (`100.00%`)
+- **Source:** [`apps/api/src/services/session.service.ts`](../../apps/api/src/services/session.service.ts#L365-L442)
+- **Measured Coverage:** Statements `25/26` (`96.15%`; all `25` reachable statements covered, see P10), Branches `27/27` (`100.00%`)
+- **Helpers it calls** (same file, same run): `lockOwnedSessionForTurn` (`L318-L344`) Statements `8/8`, Branches `6/6`; `runInTurnTransaction` (`L346-L353`) Statements `4/4`, Branches `2/2`; `assertSessionActive` (`L99-L110`) Statements `4/4`, Branches `6/6`
+
+Since #405, `addTurn` checks the text length and then does everything else inside `prisma.$transaction` (`runInTurnTransaction`). It locks the session row with `SELECT ... FOR UPDATE` (`lockOwnedSessionForTurn`, which falls back to `findFirst` on a client without `$queryRaw`), so a turn cannot be written after `endSession` or the expiry sweep has ended the session. The outcomes of the two helpers that can throw are drawn as decisions: no owned row (`D2`, `NotFoundError`), not `LIVE` (`D3`, `SessionEndedError`) and past the time limit (`D4`, `SessionExpiredError`). The transaction and `$queryRaw` fallbacks inside the helpers do not change what `addTurn` does, so they stay inside the `D2` node; their arms are covered (helper figures above). `latencyMs ?? null` only picks the stored value, so it is not drawn either; its arms are in the branch count.
 
 ### Control-Flow Graph
 
@@ -159,63 +178,82 @@ flowchart TD
   Start(["Start (sessionId, userId, speaker, text, latencyMs, options)"]) --> D1{"D1: text.length > 4000"}
   D1 -- "True" --> ErrLen["throw TurnTextTooLongError (400)"]
   ErrLen --> Exit(["Exit"])
-  D1 -- "False" --> S1["session = getOwnedSession(sessionId, userId)"]
-  S1 --> D2{"D2: session.status !== 'LIVE'"}
-  D2 -- "True" --> ErrEnd["throw SessionEndedError (409)"]
+  D1 -- "False" --> D2{"D2: in $transaction, lockOwnedSessionForTurn (SELECT ... FOR UPDATE) finds owned row"}
+  D2 -- "False" --> Err404["throw NotFoundError (404)"]
+  Err404 --> Exit
+  D2 -- "True" --> D3{"D3: assertSessionActive: session.status === 'LIVE'"}
+  D3 -- "False" --> ErrEnd["throw SessionEndedError (409)"]
   ErrEnd --> Exit
-  D2 -- "False" --> D3{"D3: options.fromClient && session.mode === 'typed' && speaker === 'AI'"}
-  D3 -- "True" --> ErrTyped["throw TypedAiTurnError (400)"]
+  D3 -- "True" --> D4{"D4: assertSessionActive: within max duration + grace period"}
+  D4 -- "False" --> ErrExp["throw SessionExpiredError (409)"]
+  ErrExp --> Exit
+  D4 -- "True" --> D5{"D5: options.fromClient && session.mode === 'typed' && speaker === 'AI'"}
+  D5 -- "True" --> ErrTyped["throw TypedAiTurnError (400)"]
   ErrTyped --> Exit
-  D3 -- "False" --> S2["elapsedSec = ...; lastTurn = prisma.turn.findFirst(...)"]
-  S2 --> D4{"D4: lastTurn exists"}
-  D4 -- "False" --> S3["attempt = 0"]
-  D4 -- "True" --> D5{"D5: lastTurn.speaker === speaker"}
-  D5 -- "True" --> W1["console.warn non-alternating speaker"]
-  W1 --> D6{"D6: elapsedSec < lastTurn.timestampSec"}
-  D5 -- "False" --> D6
-  D6 -- "True" --> W2["console.warn out-of-order timestamp"]
-  W2 --> S3
-  D6 -- "False" --> S3
-  S3 --> D7{"D7: attempt < 3"}
-  D7 -- "False" --> ErrEx["throw retry-exhaustion Error"]
+  D5 -- "False" --> D6{"D6: session.startedAt instanceof Date"}
+  D6 -- "True" --> S1["startedAtMs = startedAt.getTime()"]
+  D6 -- "False" --> S2["startedAtMs = Date.parse(String(startedAt))"]
+  S1 --> D7{"D7: Number.isFinite(startedAtMs)"}
+  S2 --> D7
+  D7 -- "True" --> S3["elapsedSec = max(0, (now - startedAtMs) / 1000)"]
+  D7 -- "False" --> S4["elapsedSec = 0"]
+  S3 --> S5["lastTurn = tx.turn.findFirst(highest turnIndex)"]
+  S4 --> S5
+  S5 --> D8{"D8: lastTurn exists"}
+  D8 -- "False" --> S6["attempt = 0"]
+  D8 -- "True" --> D9{"D9: lastTurn.speaker === speaker"}
+  D9 -- "True" --> W1["console.warn non-alternating speaker"]
+  W1 --> D10{"D10: elapsedSec < lastTurn.timestampSec"}
+  D9 -- "False" --> D10
+  D10 -- "True" --> W2["console.warn out-of-order timestamp"]
+  W2 --> S6
+  D10 -- "False" --> S6
+  S6 --> D11{"D11: attempt < 3"}
+  D11 -- "False" --> ErrEx["throw retry-exhaustion Error (line 440, infeasible)"]
   ErrEx --> Exit
-  D7 -- "True" --> D8{"D8: turn.create succeeds"}
-  D8 -- "True" --> RetT["return created Turn"]
+  D11 -- "True" --> D12{"D12: tx.turn.count and tx.turn.create succeed"}
+  D12 -- "True" --> RetT["return created Turn (turnIndex = count + 1)"]
   RetT --> Exit
-  D8 -- "False" --> D9{"D9: isUniqueIndexConflict && attempt < 2"}
-  D9 -- "True" --> S5["attempt++"]
-  S5 --> D7
-  D9 -- "False" --> ErrTh["rethrow error"]
+  D12 -- "False" --> D13{"D13: isUniqueIndexConflict && attempt < 2"}
+  D13 -- "True" --> S7["attempt++"]
+  S7 --> D11
+  D13 -- "False" --> ErrTh["rethrow error"]
   ErrTh --> Exit
 ```
 
 ### Cyclomatic Complexity
 
-- Nodes ($N$) = `23`, Edges ($E$) = `31`, Predicate nodes ($P$) = `9` (`D1`–`D9`)
-- $V(G) = E - N + 2 = 31 - 23 + 2 = 10$
-- $V(G) = P + 1 = 9 + 1 = 10$
+- Nodes ($N$) = `32`, Edges ($E$) = `44`, Predicate nodes ($P$) = `13` (`D1`–`D13`)
+- $V(G) = E - N + 2 = 44 - 32 + 2 = 14$
+- $V(G) = P + 1 = 13 + 1 = 14$
 
 ### Independent Paths & Test Mapping
 
+P4 is the baseline path; every other path changes one or two of its decisions. P1–P3 and P9 keep the numbers they had before #405, and P11–P14 are the paths #405 added.
+
 | Path | Condition / Decisions Exercised | Exact Test Covering Path |
 |---|---|---|
-| **P1** | `D1(T)` — Turn text exceeds `4,000` characters | `whitebox-services.test.ts` → `addTurn: rejects turn text exceeding 4000 characters (TS-4 P1)` & `transcript-integrity.test.ts` → `rejects turn text exceeding 4,000 characters with TurnTextTooLongError in service` |
-| **P2** | `D1(F), D2(T)` — Session already `ENDED` rejects with `409` | `whitebox-services.test.ts` → `addTurn: rejects turns when session is already ENDED (TS-4 P2)` & `transcript-integrity.test.ts` → `rejects turns for ENDED sessions with SessionEndedError (HTTP 409)` |
-| **P3** | `D1(F), D2(F), D3(T)` — Client-submitted `'AI'` turn in `'typed'` mode rejects with `TypedAiTurnError` (`FX-15` / `#378`) | `whitebox-services.test.ts` → `addTurn: rejects client-submitted AI turns in typed mode (TS-4 P3 / FX-15)` & `transcript-integrity.test.ts` → `rejects client-submitted AI turns in typed mode while still allowing internal server AI turns (FX-15)` |
-| **P4** | `D1(F), D2(F), D3(F), D4(F), D7(T), D8(T)` — First turn on live session succeeds (no prior turn) | `session.test.ts` → `TEST 5: stores a turn for the authenticated user's own live session` & `transcript-integrity.test.ts` → `rejects client-submitted AI turns in typed mode while still allowing internal server AI turns (FX-15)` |
-| **P5** | `D4(T), D5(F), D6(F), D7(T), D8(T)` — Normal alternating turn with monotonic timestamp | `transcript-integrity.test.ts` → `does not log warnings on normal alternating turns with monotonic timestamps` |
-| **P6** | `D4(T), D5(T), D6(F), D7(T), D8(T)` — Non-alternating speaker logs warning and saves turn | `transcript-integrity.test.ts` → `logs a warning when speakers do not alternate, but stores the turn successfully` |
-| **P7** | `D4(T), D5(F), D6(T), D7(T), D8(T)` — Clock/network jitter (`elapsedSec < lastTurn.timestampSec`) logs warning and saves | `transcript-integrity.test.ts` → `logs a warning when timestamps are non-monotonic due to packet jitter, but stores the turn` |
-| **P8** | `D7(T), D8(F), D9(T) -> D7(T), D8(T)` — Transient `P2002` conflict retries and succeeds | `transcript-integrity.test.ts` → `retries when a unique constraint conflict (P2002) occurs and succeeds on the next attempt` |
-| **P9** | `D7(T), D8(F), D9(T) x2 -> D9(F)` — Conflict persists for all 3 attempts (`meta.target` or `P2002`) and rethrows | `whitebox-services.test.ts` → `addTurn: rethrows after 3 consecutive unique-index conflict attempts (TS-4 P9)` & `transcript-integrity.test.ts` → `throws when max retries are exhausted under persistent conflicts` |
-| **P10** | `D7(F) -> ErrEx -> Exit` — Loop-exhaustion fallback (line 314) | Structurally unreachable static fallback in TypeScript (`attempt === MAX_RETRIES - 1` rethrows on line 310 via `D9(F)`); documented in `24/25` statement count above |
+| **P1** | `D1(T)`: turn text over `4,000` characters is rejected before the transaction opens | `whitebox-services.test.ts` → `addTurn: rejects turn text exceeding 4000 characters (TS-4 P1)` & `transcript-integrity.test.ts` → `rejects turn text exceeding 4,000 characters with TurnTextTooLongError in service` |
+| **P2** | `D1(F), D2(T), D3(F)`: the locked row is already `ENDED`, so `SessionEndedError` (`409`) | `whitebox-services.test.ts` → `addTurn: rejects turns when session is already ENDED (TS-4 P2)`, `transcript-integrity.test.ts` → `rejects turns for ENDED sessions with SessionEndedError (HTTP 409)` & `session-lifecycle.test.ts` → `prevents addTurn from inserting a turn if another transaction ended the session before lock acquisition` |
+| **P3** | `D3(T), D4(T), D5(T)`: client-submitted `'AI'` turn in `'typed'` mode is rejected with `TypedAiTurnError` (`FX-15` / `#378`) | `whitebox-services.test.ts` → `addTurn: rejects client-submitted AI turns in typed mode (TS-4 P3 / FX-15)` & `transcript-integrity.test.ts` → `rejects client-submitted AI turns in typed mode while still allowing internal server AI turns (FX-15)` |
+| **P4** | `D1(F), D2(T), D3(T), D4(T), D5(F), D6(T), D7(T), D8(F), D11(T), D12(T)`: first turn of a live session (`startedAt` is a `Date`, no earlier turn) is stored | `session.test.ts` → `TEST 5: stores a turn for the authenticated user's own live session` & `transcript-integrity.test.ts` → `accepts turn text up to 4,000 characters` |
+| **P5** | `D8(T), D9(F), D10(F)`: alternating speakers with a later timestamp, no warning | `transcript-integrity.test.ts` → `does not log warnings on normal alternating turns with monotonic timestamps` |
+| **P6** | `D8(T), D9(T), D10(F)`: same speaker twice logs a warning and still stores the turn | `transcript-integrity.test.ts` → `logs a warning when speakers do not alternate, but stores the turn successfully` |
+| **P7** | `D8(T), D9(F), D10(T)`: clock or network jitter (`elapsedSec < lastTurn.timestampSec`) logs a warning and still stores the turn | `transcript-integrity.test.ts` → `logs a warning when timestamps are non-monotonic due to packet jitter, but stores the turn` |
+| **P8** | `D11(T), D12(F), D13(T) -> D11(T), D12(T)`: a `P2002` conflict is retried and the next attempt succeeds | `transcript-integrity.test.ts` → `retries when a unique constraint conflict (P2002) occurs and succeeds on the next attempt` |
+| **P9** | `D12(F), D13(T)` twice, then `D12(F), D13(F)`: the conflict persists for all 3 attempts (`meta.target` or `P2002`) and the error is rethrown | `whitebox-services.test.ts` → `addTurn: rethrows after 3 consecutive unique-index conflict attempts (TS-4 P9)` & `transcript-integrity.test.ts` → `throws when max retries are exhausted under persistent conflicts` |
+| **P10** | `D11(F) -> ErrEx -> Exit`: the loop ends without returning (line 440) | **Infeasible.** Every iteration returns the turn, `continue`s, or throws. On the last attempt (`attempt === 2`) `D13` is false, so the error is rethrown (line 436) before `D11` is tested again. No input reaches line 440 without changing `session.service.ts`; it is the one uncovered statement (`25/26`). |
+| **P11** | `D1(F), D2(F)`: the row lock finds no session for this user, so `NotFoundError` (`404`) | `whitebox-services.test.ts` → `addTurn: throws NotFoundError when the FOR UPDATE lock finds no owned session row (TS-4 P11)` & `session.test.ts` → `TEST 6: rejects posting turns or fetching another user's session with 404` |
+| **P12** | `D3(T), D4(F)`: the session is `LIVE` but past its time limit (15 + 5 minutes by default), so `SessionExpiredError` (`409`) | `whitebox-services.test.ts` → `addTurn: rejects turns past the session time limit with SessionExpiredError (TS-4 P12)` & `session-lifecycle.test.ts` → `rejects POST /turns, POST /next-question, and POST /voice-token with 409 for expired LIVE sessions` |
+| **P13** | `D6(F), D7(T)`: the raw row's `startedAt` is an ISO string, so the elapsed time is parsed from it | `whitebox-services.test.ts` → `addTurn: computes elapsed time from an ISO-string startedAt in the locked row (TS-4 P13)` |
+| **P14** | `D6(F), D7(F)`: the row has no `startedAt`, so `elapsedSec` falls back to `0` | `whitebox-services.test.ts` → `addTurn: falls back to elapsedSec 0 when the locked row has no startedAt (TS-4 P14)`. Reachable only under test: `assertSessionActive` lets a missing `startedAt` through when `NODE_ENV=test` or `VITEST` is set, and throws `SessionExpiredError` everywhere else. |
 
 ---
 
 ## 5. `evaluateTranscript` (Evaluator Result & Per-Answer Validation)
 
-- **Source:** [`apps/api/src/services/evaluator.service.ts`](../../apps/api/src/services/evaluator.service.ts#L324-L446)
-- **Measured Coverage:** Statements `59/59` (`100.00%`), Branches `55/55` (`100.00%`); Per-answer validation block (`L368-L445`): Statements `43/43` (`100.00%`), Branches `42/42` (`100.00%`)
+- **Source:** [`apps/api/src/services/evaluator.service.ts`](../../apps/api/src/services/evaluator.service.ts#L307-L452) (the CFG below covers the result-validation block, `L324-L446`)
+- **Measured Coverage:** Whole function (`L307-L452`): Statements `73/73` (`100.00%`), Branches `66/66` (`100.00%`); result-validation block (`L324-L446`): Statements `59/59` (`100.00%`), Branches `55/55` (`100.00%`); per-answer validation block (`L368-L445`): Statements `43/43` (`100.00%`), Branches `42/42` (`100.00%`)
 
 ### Control-Flow Graph (Per-Decision Decomposition)
 
@@ -330,7 +368,7 @@ flowchart TD
 
 ## 6. `calculateResumeMatchOverallScore`
 
-- **Source:** [`packages/contracts/src/index.ts`](../../packages/contracts/src/index.ts#L405-L467)
+- **Source:** [`packages/contracts/src/index.ts`](../../packages/contracts/src/index.ts#L449-L511)
 - **Measured Coverage:** Statements `30/30` (`100.00%`), Branches `17/17` (`100.00%`)
 
 ### Control-Flow Graph

@@ -206,7 +206,7 @@ bun x vitest run src/ --coverage --coverage.provider=v8 --coverage.exclude="src/
 
 ### New White-Box Test Suites Added
 
-1. [`apps/api/src/__tests__/whitebox-services.test.ts`](../../apps/api/src/__tests__/whitebox-services.test.ts) (`35` unit tests, structured 1-path-per-test where aligned with TS-4):
+1. [`apps/api/src/__tests__/whitebox-services.test.ts`](../../apps/api/src/__tests__/whitebox-services.test.ts) (`35` unit tests from TS-2, structured 1-path-per-test where aligned with TS-4; TS-4 adds `7` more for the `addTurn` and `endSession` paths from #405, `42` in total, mapped in [white-box.md](white-box.md)):
    - **`pdf.service.ts`**: `isPdfBuffer` `%PDF-` header check, `InvalidPdfError` on non-PDF input, CRLF/page-marker cleaning, empty text handling, and `PDFParse` constructor vs `getText` failure cleanup (`finally { if (parser) ... }`).
    - **`retention.service.ts`**: 30-day cutoff computation with explicit and default `now`.
    - **`job-queue.service.ts`**: `enqueueJob`, 1-path-per-test `calculateRateLimitRetryAt` (future/past/NaN/undefined `resetAt`, backoff & 300s cap), 1-path-per-test `isTransientError` (HTTP status, `statusCode`, regex codes, non-Error values, keyword matching, permanent errors), `processNextJob` (empty queue, success, rate-limit requeue, transient requeue, permanent failure), and `enqueueDailyRetentionPurge` advisory-lock deduping.

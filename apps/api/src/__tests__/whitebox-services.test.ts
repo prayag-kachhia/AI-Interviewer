@@ -60,6 +60,7 @@ vi.mock('../db', () => ({
       findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       deleteMany: vi.fn(),
     },
     turn: {
@@ -131,6 +132,7 @@ import {
   endSession,
   InvalidEndReasonError,
   SessionEndedError,
+  SessionExpiredError,
   TurnTextTooLongError,
   TypedAiTurnError,
   validateEndReason,
@@ -866,6 +868,61 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
       expect(prisma.turn.create).toHaveBeenCalledTimes(3);
     });
 
+    it('addTurn: throws NotFoundError when the FOR UPDATE lock finds no owned session row (TS-4 P11)', async () => {
+      (prisma.$queryRaw as any).mockResolvedValue([]);
+      await expect(addTurn('s-other', 'u1', 'CANDIDATE', 'Hello')).rejects.toThrow(NotFoundError);
+      expect(prisma.turn.create).not.toHaveBeenCalled();
+    });
+
+    it('addTurn: rejects turns past the session time limit with SessionExpiredError (TS-4 P12)', async () => {
+      process.env.SESSION_MAX_DURATION_MINUTES = '15';
+      process.env.SESSION_GRACE_PERIOD_MINUTES = '5';
+      lockSessionRow({
+        id: 's1',
+        userId: 'u1',
+        status: 'LIVE',
+        mode: 'voice',
+        startedAt: new Date(Date.now() - 21 * 60_000),
+      });
+      await expect(addTurn('s1', 'u1', 'CANDIDATE', 'Late answer')).rejects.toThrow(
+        SessionExpiredError
+      );
+      expect(prisma.turn.create).not.toHaveBeenCalled();
+    });
+
+    it('addTurn: computes elapsed time from an ISO-string startedAt in the locked row (TS-4 P13)', async () => {
+      lockSessionRow({
+        id: 's1',
+        userId: 'u1',
+        status: 'LIVE',
+        mode: 'voice',
+        startedAt: new Date(Date.now() - 30_000).toISOString(),
+      });
+      (prisma.turn.findFirst as any).mockResolvedValueOnce(null);
+      (prisma.turn.count as any).mockResolvedValueOnce(0);
+      (prisma.turn.create as any).mockImplementationOnce(async ({ data }: any) => data);
+
+      const turn = await addTurn('s1', 'u1', 'CANDIDATE', 'Hello', 1200);
+      expect(turn.timestampSec).toBeGreaterThanOrEqual(29);
+      expect(turn.timestampSec).toBeLessThan(60);
+      expect(turn).toMatchObject({ turnIndex: 1, latencyMs: 1200 });
+    });
+
+    it('addTurn: falls back to elapsedSec 0 when the locked row has no startedAt (TS-4 P14)', async () => {
+      // assertSessionActive lets a row without startedAt through only under test
+      // (NODE_ENV=test / VITEST); outside tests it fails closed as expired.
+      lockSessionRow({ id: 's1', userId: 'u1', status: 'LIVE', mode: 'voice' });
+      (prisma.turn.findFirst as any).mockResolvedValueOnce(null);
+      (prisma.turn.count as any).mockResolvedValueOnce(2);
+      (prisma.turn.create as any).mockImplementationOnce(async ({ data }: any) => data);
+
+      await expect(addTurn('s1', 'u1', 'CANDIDATE', 'Hello')).resolves.toMatchObject({
+        timestampSec: 0,
+        turnIndex: 3,
+        latencyMs: null,
+      });
+    });
+
     it('endSession: returns idempotently without $transaction when already ENDED (TS-4 P2)', async () => {
       (prisma.session.findFirst as any).mockResolvedValueOnce({
         id: 's1',
@@ -874,6 +931,54 @@ describe('White-Box Unit Tests — Core API Services (TS-2 / TS-4)', () => {
       });
       await expect(endSession('s1', 'u1')).resolves.toMatchObject({ status: 'ENDED' });
       expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('endSession: returns the re-read row without a job when a concurrent request ended it first (TS-4 P4)', async () => {
+      const live = { id: 's1', userId: 'u1', status: 'LIVE' };
+      const endedElsewhere = { id: 's1', userId: 'u1', status: 'ENDED', endReason: 'other' };
+      (prisma.session.findFirst as any)
+        .mockResolvedValueOnce(live)
+        .mockResolvedValueOnce(endedElsewhere);
+      (prisma.session.updateMany as any).mockResolvedValueOnce({ count: 0 });
+
+      await expect(endSession('s1', 'u1', 'finished_early')).resolves.toBe(endedElsewhere);
+      expect(prisma.job.create).not.toHaveBeenCalled();
+    });
+
+    it('endSession: falls back to the pre-read session when the lost-race re-read finds no row (TS-4 P5)', async () => {
+      const live = { id: 's1', userId: 'u1', status: 'LIVE' };
+      (prisma.session.findFirst as any).mockResolvedValueOnce(live).mockResolvedValueOnce(null);
+      (prisma.session.updateMany as any).mockResolvedValueOnce({ count: 0 });
+
+      await expect(endSession('s1', 'u1')).resolves.toBe(live);
+      expect(prisma.job.create).not.toHaveBeenCalled();
+    });
+
+    it('endSession: builds the ENDED session when the post-update re-read finds no row (TS-4 P6)', async () => {
+      const live = { id: 's1', userId: 'u1', status: 'LIVE', endedAt: null, endReason: null };
+      (prisma.session.findFirst as any)
+        .mockResolvedValueOnce(live)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(live)
+        .mockResolvedValueOnce(null);
+      (prisma.session.updateMany as any)
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ count: 1 });
+
+      await expect(endSession('s1', 'u1', 'need_to_stop')).resolves.toMatchObject({
+        id: 's1',
+        status: 'ENDED',
+        endedAt: expect.any(Date),
+        endReason: 'need_to_stop',
+      });
+      await expect(endSession('s1', 'u1')).resolves.toMatchObject({
+        status: 'ENDED',
+        endReason: null,
+      });
+      expect(prisma.job.create).toHaveBeenCalledTimes(2);
+      expect(prisma.job.create).toHaveBeenCalledWith({
+        data: { type: 'session.ended', sessionId: 's1', status: 'pending' },
+      });
     });
 
     it('evaluateTranscript: throws when requirePerAnswer is true and too many perAnswer entries exist (TS-4 P6)', async () => {
