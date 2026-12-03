@@ -98,7 +98,7 @@
 *(Closed on 3 Dec: testing `TS-2` `#384`, `TS-3` `#410`, `TS-4` `#385`, `TS-5` `#412`, `TS-6` `#387`; `D-4` `#325`; `DC-7` demo video, https://youtu.be/Ei8NnLFEOzg; and earlier `V-9` `#383`, `D-3` `#409`, `FX-1`–`FX-15`, `FX-17`, `FX-19`, `TS-1`, `TS-7`–`TS-10`, `DC-1`–`DC-6`, `DC-8`, `DC-9`.)*
 
 ### Code coverage (the course asks for 100%)
-- **API (`@interview/api`):** 100% of statements, functions and lines, and 99.66% of branches. Three statements that can never run are excluded with commented `v8 ignore` hints (listed in [`docs/testing/coverage.md`](testing/coverage.md)); the 7 branch arms still open are all unreachable, and the same file explains each one.
+- **API (`@interview/api`):** 100% of statements, functions and lines, and 99.43% of branches (measured after FX-20, #400, merged). Three statements that can never run are excluded with commented `v8 ignore` hints (listed in [`docs/testing/coverage.md`](testing/coverage.md)); the 7 branch arms still open are all unreachable, and the same file explains each one.
 - **Web (`@interview/web`):** 98.19% of statements, 99.74% of functions, 99.65% of lines and 89.99% of branches, so 100% was not reached for the web app. The remaining lines are timing-race guards, a few unreachable arms and two lines blocked by the defects below; [`docs/testing/coverage.md`](testing/coverage.md) lists each one.
 - **White-box units:** every function analysed in [`docs/testing/white-box.md`](testing/white-box.md) is at 100% of statements and branches.
 
