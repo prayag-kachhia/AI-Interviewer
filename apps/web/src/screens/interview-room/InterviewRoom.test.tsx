@@ -16,6 +16,7 @@ const mockState = vi.hoisted(() => ({
     callbacks: VoiceAdapterCallbacks;
     sendText: ReturnType<typeof vi.fn>;
     setMuted: ReturnType<typeof vi.fn>;
+    setPaused: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
   }>,
   browserInstances: [] as Array<{
@@ -24,6 +25,7 @@ const mockState = vi.hoisted(() => ({
     speakAiQuestion: ReturnType<typeof vi.fn>;
     finishCandidateTurn: ReturnType<typeof vi.fn>;
     setMuted: ReturnType<typeof vi.fn>;
+    setPaused: ReturnType<typeof vi.fn>;
     sendText: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
   }>,
@@ -45,6 +47,7 @@ vi.mock('../../lib/geminiLiveAdapter', () => {
     public sessionId = '';
     public sendText = vi.fn();
     public setMuted = vi.fn();
+    public setPaused = vi.fn();
     public disconnect = vi.fn();
 
     async connect(sessionId: string, callbacks: VoiceAdapterCallbacks): Promise<void> {
@@ -70,6 +73,7 @@ vi.mock('../../lib/voiceAdapter', () => {
     });
     public finishCandidateTurn = vi.fn();
     public setMuted = vi.fn();
+    public setPaused = vi.fn();
     public sendText = vi.fn();
     public disconnect = vi.fn();
 
@@ -1355,6 +1359,72 @@ describe('InterviewRoom voice transport wiring (VI-8, #141)', () => {
       await screen.findByRole('dialog');
 
       expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
+  describe('tab visibility pause (FX-2, #330)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      Object.defineProperty(document, 'visibilityState', {
+        value: 'visible',
+        configurable: true,
+      });
+    });
+
+    it('pauses the adapter, shows a paused notice, and clears the thinking timer when hidden; resumes when visible', async () => {
+      vi.useFakeTimers();
+      vi.mocked(api.getSession).mockResolvedValueOnce(makeSession());
+      vi.mocked(api.postTurn).mockResolvedValue({ success: true, data: makeTurn() });
+
+      renderRoom('s-vis');
+      await vi.waitFor(() => expect(mockState.liveInstances).toHaveLength(1));
+
+      const live = mockState.liveInstances[0];
+      act(() => {
+        live.callbacks.onStateChange('LISTENING');
+        live.callbacks.onTranscript({ speaker: 'AI', text: 'Explain event loops.', isFinal: true });
+      });
+
+      // Switch tab to hidden
+      Object.defineProperty(document, 'visibilityState', {
+        value: 'hidden',
+        configurable: true,
+      });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+
+      expect(live.setPaused).toHaveBeenCalledWith(true);
+      expect(
+        screen.getByText('Interview paused while tab is hidden. Return to this tab to resume.')
+      ).toBeInTheDocument();
+
+      // Thinking prompt must not fire while tab is hidden
+      live.sendText.mockClear();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15000);
+      });
+      expect(live.sendText).not.toHaveBeenCalled();
+
+      // Switch back to visible
+      Object.defineProperty(document, 'visibilityState', {
+        value: 'visible',
+        configurable: true,
+      });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+
+      expect(live.setPaused).toHaveBeenLastCalledWith(false);
+      expect(
+        screen.queryByText('Interview paused while tab is hidden. Return to this tab to resume.')
+      ).not.toBeInTheDocument();
+
+      // Thinking prompt resumes working after returning to visible
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9000);
+      });
+      expect(live.sendText).toHaveBeenCalledWith('[the candidate is thinking; offer brief encouragement]');
     });
   });
 });

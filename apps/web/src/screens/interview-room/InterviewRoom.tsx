@@ -51,6 +51,7 @@ export const InterviewRoom: React.FC = () => {
     isCandidateSpeaking,
     isListening,
     isReconnecting,
+    isTabPaused,
     isMuted,
     audioLevel,
     liveCandidateSpeech,
@@ -211,6 +212,13 @@ export const InterviewRoom: React.FC = () => {
         <Alert variant="warning">
           <Loader2 className="size-4 animate-spin" />
           <AlertDescription>Reconnecting… Please hold on.</AlertDescription>
+        </Alert>
+      )}
+
+      {isTabPaused && status === 'LIVE' && !isReconnecting && !connectionFailed && (
+        <Alert variant="info">
+          <AlertCircle className="size-4" />
+          <AlertDescription>Interview paused while tab is hidden. Return to this tab to resume.</AlertDescription>
         </Alert>
       )}
 
