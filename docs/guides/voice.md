@@ -40,7 +40,7 @@ one for the other is the whole fallback.
 
 1. **Token.** The adapter calls `POST /api/sessions/:id/voice-token`. The server checks the
    session is the caller's and LIVE, builds the briefing, and asks Google for an ephemeral token:
-   - it can be used once, must be used within 2 minutes, and expires after 30;
+   - it can be used once, must be used within 2 minutes, and expires after 20;
    - its `fieldMask` locks the model, voice, briefing, transcription settings, context
      compression and session resumption, so the browser can't change them.
    The Gemini API key never leaves the server.
@@ -99,4 +99,3 @@ If Gemini Live fails to start or can't reconnect, the room switches to
 ## Known gaps
 
 - The microphone keeps streaming when the tab is hidden; nothing pauses it.
-- Nothing on the server ends an interview the candidate walked away from; it stays LIVE.

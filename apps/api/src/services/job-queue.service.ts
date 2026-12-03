@@ -437,6 +437,58 @@ export async function processNextJob(
   }
 }
 
+export const SESSION_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * Ensures at most one abandoned-session sweep job is queued per sweep interval
+ * (and skips queuing if a sweep job is already pending or processing).
+ * PostgreSQL advisory locking prevents duplicate jobs across multiple workers.
+ */
+export async function enqueuePeriodicSessionSweep(now: Date = new Date()): Promise<void> {
+  const windowBucket = Math.floor(now.getTime() / SESSION_SWEEP_INTERVAL_MS);
+  const scheduledWindow = new Date(windowBucket * SESSION_SWEEP_INTERVAL_MS).toISOString();
+
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT 1::int AS locked
+      FROM (
+        SELECT pg_advisory_xact_lock(329, 1)
+      ) AS advisory_lock
+    `;
+
+    const existingJob = await tx.job.findFirst({
+      where: {
+        type: JOB_TYPES.SESSION_SWEEP,
+        OR: [
+          {
+            payload: {
+              path: ['scheduledWindow'],
+              equals: scheduledWindow,
+            },
+          },
+          {
+            status: {
+              in: ['pending', 'processing'],
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+
+    if (existingJob) {
+      return;
+    }
+
+    await tx.job.create({
+      data: {
+        type: JOB_TYPES.SESSION_SWEEP,
+        payload: { scheduledWindow },
+      },
+    });
+  });
+}
+
 /**
  * Ensures exactly one retention purge job is queued per UTC calendar day.
  * PostgreSQL advisory locking prevents duplicate jobs across multiple workers.
