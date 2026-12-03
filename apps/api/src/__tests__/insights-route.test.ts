@@ -120,37 +120,40 @@ describe('V-5 · GET /api/insights (Improvement Guide endpoint)', () => {
     expect(res.body.message).toBe('Improvement plan not found');
   });
 
-  it("given query for another user's plan via ?userId, returns 404 (FR-27)", async () => {
-    const res = await request(app)
-      .get('/api/insights?userId=other-user-999')
-      .set('Authorization', 'Bearer valid-token');
-
-    expect(res.status).toBe(404);
-    expect(res.body.success).toBe(false);
-    expect(res.body.message).toBe('Improvement plan not found');
-    expect(prisma.improvementPlan.findUnique).not.toHaveBeenCalled();
-  });
-
-  it("given candidate requests their own plan via /:userId, returns 200", async () => {
+  it('ignores a supplied ?userId query parameter and reads the authenticated caller plan', async () => {
     (prisma.improvementPlan.findUnique as any).mockResolvedValueOnce(MOCK_PLAN);
 
     const res = await request(app)
-      .get(`/api/insights/${USER.id}`)
+      .get('/api/insights?userId=other-user-999')
       .set('Authorization', 'Bearer valid-token');
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.userId).toBe(USER.id);
+    expect(prisma.improvementPlan.findUnique).toHaveBeenCalledWith({
+      where: { userId: USER.id },
+    });
   });
 
-  it("given candidate requests another candidate's plan via /:userId, returns 404 (FR-27)", async () => {
+  it('returns 404 for the removed GET /api/insights/:userId route', async () => {
+    const res = await request(app)
+      .get(`/api/insights/${USER.id}`)
+      .set('Authorization', 'Bearer valid-token');
+
+    expect(res.status).toBe(404);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toBe('Not found');
+    expect(prisma.improvementPlan.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 for GET /api/insights/:userId even when targeting another user', async () => {
     const res = await request(app)
       .get('/api/insights/someone-else-id')
       .set('Authorization', 'Bearer valid-token');
 
     expect(res.status).toBe(404);
     expect(res.body.success).toBe(false);
-    expect(res.body.message).toBe('Improvement plan not found');
+    expect(res.body.message).toBe('Not found');
     expect(prisma.improvementPlan.findUnique).not.toHaveBeenCalled();
   });
 });
@@ -165,16 +168,28 @@ describe('V-6 · PATCH /api/insights/progress (Track progress on the roadmap)', 
     expect(res.body.success).toBe(false);
   });
 
-  it("returns 404 when attempting to update another candidate's progress via ?userId (FR-27)", async () => {
+  it('ignores supplied userId in query and body and updates only the authenticated caller plan', async () => {
+    (prisma.improvementPlan.findUnique as any).mockResolvedValueOnce(MOCK_PLAN);
+    (prisma.improvementPlan.update as any).mockImplementationOnce(async ({ data }: any) => ({
+      ...MOCK_PLAN,
+      plan: data.plan,
+    }));
+
     const res = await request(app)
       .patch('/api/insights/progress?userId=another-user-999')
       .set('Authorization', 'Bearer valid-token')
-      .send({ actionId: 'act-1', completed: true });
+      .send({ actionId: 'act-1', completed: true, userId: 'another-user-999' });
 
-    expect(res.status).toBe(404);
-    expect(res.body.success).toBe(false);
-    expect(res.body.message).toBe('Improvement plan not found');
-    expect(prisma.improvementPlan.findUnique).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.userId).toBe(USER.id);
+    expect(prisma.improvementPlan.findUnique).toHaveBeenCalledWith({
+      where: { userId: USER.id },
+    });
+    expect(prisma.improvementPlan.update).toHaveBeenCalledWith({
+      where: { userId: USER.id },
+      data: { plan: expect.any(Array) },
+    });
   });
 
   it('returns 400 when request body lacks an action identifier', async () => {

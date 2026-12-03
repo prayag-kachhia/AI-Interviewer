@@ -171,9 +171,9 @@ production automatically.
 
 - **Jobs live in the `jobs` table**, not in memory, so nothing is lost when the server restarts
   or Cloud Run stops the instance ([ADR-0013](adr/0013-job-queue.md)).
-- **Four job types:** `session.ended` (grade an interview), `insights.refresh` (update the
+- **Five job types:** `session.ended` (grade an interview), `session.sweep` (every 5 minutes: end abandoned `LIVE` sessions past `SESSION_MAX_DURATION_MINUTES` + `SESSION_GRACE_PERIOD_MINUTES`, default 15 + 5 minutes, and queue `session.ended`), `insights.refresh` (update the
   improvement guide after each graded interview), `retention.purge` (once a day: delete ended,
-  un-kept sessions older than 30 days) and `github.analyze` (verify linked GitHub OAuth identity,
+  un-kept sessions and completed jobs older than 30 days) and `github.analyze` (verify linked GitHub OAuth identity,
   fetch/filter meaningful merged public PRs, and summarize them into `GithubProfile`).
 - **Claiming** uses `FOR UPDATE SKIP LOCKED`, so several workers never take the same job. A job
   locked for more than 5 minutes is taken over.
@@ -250,8 +250,6 @@ end-to-end test points the Gemini SDK at a fake server (`apps/web/e2e/fake-gemin
 ## 14. Known gaps (be honest about these)
 
 From the 19 Nov review, re-checked on 3 Dec. Each gap names its issue or pull request:
-- **Abandoned interviews stay LIVE.** Nothing on the server ends a session the candidate walked
-  away from, so it is never graded and never purged (FX-1, #329).
 - **A hidden tab keeps streaming** the microphone to Gemini Live (FX-2, #330).
 - **Rate limits are per API instance.** The per-user limits on the Gemini-backed routes (#390) live
   in memory, so with two Cloud Run instances a user can reach up to twice the limit, and a deploy
@@ -386,7 +384,7 @@ fallback is a swap, not a rewrite.
 **Why doesn't the audio go through our server?**
 The interviewer must start answering within 5 seconds (NFR-01); relaying audio would add delay
 and cost. The voice-token endpoint returns a token that works once, must be used within 2
-minutes and expires after 30. Our Gemini key never reaches the browser (NFR-09).
+minutes and expires after 20. Our Gemini key never reaches the browser (NFR-09).
 
 **Why does the AI wait before saying "Take your time"?**
 The room starts its 9-second silence timer only after the AI's audio has finished playing, not

@@ -1,4 +1,3 @@
-import fs from 'fs';
 import { PDFParse } from 'pdf-parse';
 import { AppError } from '../errors';
 
@@ -42,19 +41,6 @@ export const extractTextFromPdfBuffer = async (buffer: Buffer): Promise<string> 
     if (parser) {
       await parser.destroy();
     }
-  }
-};
-
-/**
- * Extracts text from a PDF file by path
- */
-export const extractTextFromPdfFile = async (filePath: string): Promise<string> => {
-  try {
-    const dataBuffer = fs.readFileSync(filePath);
-    return await extractTextFromPdfBuffer(dataBuffer);
-  } catch (error) {
-    console.error('PDF read error:', error);
-    throw new Error('Failed to read PDF file');
   }
 };
 

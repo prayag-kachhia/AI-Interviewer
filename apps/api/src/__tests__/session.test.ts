@@ -22,6 +22,7 @@ vi.mock('../db', () => ({
       findFirst: vi.fn(),
       findMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       delete: vi.fn(),
     },
     resume: {
@@ -72,6 +73,9 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
     });
     (prisma.resume.findFirst as any).mockResolvedValue(null);
     (prisma.turn.findFirst as any).mockResolvedValue(null);
+    (prisma.$transaction as any).mockImplementation(async (arg: any) =>
+      typeof arg === 'function' ? arg(prisma) : Promise.all(arg)
+    );
   });
 
   describe('POST /api/sessions & GET /api/sessions (LS2)', () => {
@@ -935,20 +939,42 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
     // TEST 9: end session changes status to ENDED
     it('TEST 9: changes session status to ENDED and sets endedAt', async () => {
       const endedAt = new Date();
-      (prisma.session.findFirst as any).mockResolvedValueOnce({
+      const liveSession = {
         id: 'sess-1',
         userId: AUTH_USER.id,
         role: 'software-engineer',
         status: 'LIVE',
         startedAt: new Date(Date.now() - 60_000),
         endedAt: null,
+      };
+      const endedSession = {
+        ...liveSession,
+        status: 'ENDED',
+        endedAt,
+        endReason: null,
+      };
+      (prisma.session.findFirst as any)
+        .mockResolvedValueOnce(liveSession)
+        .mockResolvedValueOnce(endedSession);
+
+      const txUpdateMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+      const txJobCreate = vi.fn().mockResolvedValueOnce({
+        id: 'job-1',
+        type: 'session.ended',
+        sessionId: 'sess-1',
+        status: 'pending',
       });
-      (prisma.session.update as any).mockReturnValue('session-update-op');
-      (prisma.job.create as any).mockReturnValue('job-create-op');
-      (prisma.$transaction as any).mockResolvedValueOnce([
-        { id: 'sess-1', userId: AUTH_USER.id, role: 'software-engineer', status: 'ENDED', endedAt },
-        { id: 'job-1', type: 'session.ended', sessionId: 'sess-1', status: 'pending' },
-      ]);
+      (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+        cb({
+          session: {
+            updateMany: txUpdateMany,
+            findFirst: prisma.session.findFirst,
+          },
+          job: {
+            create: txJobCreate,
+          },
+        })
+      );
 
       const res = await request(app)
         .post('/api/sessions/sess-1/end')
@@ -958,9 +984,9 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
       expect(res.body.success).toBe(true);
       expect(res.body.data.status).toBe('ENDED');
       expect(res.body.data.endedAt).toBeDefined();
-      expect(prisma.session.update).toHaveBeenCalledWith(
+      expect(txUpdateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'sess-1' },
+          where: { id: 'sess-1', status: 'LIVE' },
           data: expect.objectContaining({ status: 'ENDED', endedAt: expect.any(Date) }),
         })
       );
@@ -968,26 +994,42 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
 
     // TEST 10: end session creates session.ended Job
     it('TEST 10: creates a session.ended job with pending status when ending a session', async () => {
-      (prisma.session.findFirst as any).mockResolvedValueOnce({
+      const liveSession = {
         id: 'sess-1',
         userId: AUTH_USER.id,
         role: 'software-engineer',
         status: 'LIVE',
         startedAt: new Date(Date.now() - 60_000),
         endedAt: null,
+      };
+      (prisma.session.findFirst as any)
+        .mockResolvedValueOnce(liveSession)
+        .mockResolvedValueOnce({ ...liveSession, status: 'ENDED', endedAt: new Date() });
+
+      const txUpdateMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+      const txJobCreate = vi.fn().mockResolvedValueOnce({
+        id: 'job-1',
+        type: 'session.ended',
+        sessionId: 'sess-1',
+        status: 'pending',
       });
-      (prisma.session.update as any).mockReturnValue('session-update-op');
-      (prisma.job.create as any).mockReturnValue('job-create-op');
-      (prisma.$transaction as any).mockResolvedValueOnce([
-        { id: 'sess-1', status: 'ENDED', endedAt: new Date() },
-        { id: 'job-1', type: 'session.ended', sessionId: 'sess-1', status: 'pending' },
-      ]);
+      (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+        cb({
+          session: {
+            updateMany: txUpdateMany,
+            findFirst: prisma.session.findFirst,
+          },
+          job: {
+            create: txJobCreate,
+          },
+        })
+      );
 
       await request(app)
         .post('/api/sessions/sess-1/end')
         .set('Authorization', authHeader());
 
-      expect(prisma.job.create).toHaveBeenCalledWith({
+      expect(txJobCreate).toHaveBeenCalledWith({
         data: {
           type: 'session.ended',
           sessionId: 'sess-1',
@@ -1006,8 +1048,6 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
         startedAt: new Date(Date.now() - 60_000),
         endedAt: null,
       });
-      (prisma.session.update as any).mockReturnValue('session-update-promise');
-      (prisma.job.create as any).mockReturnValue('job-create-promise');
       (prisma.$transaction as any).mockRejectedValueOnce(new Error('DB transaction aborted'));
 
       const res = await request(app)
@@ -1015,10 +1055,7 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
         .set('Authorization', authHeader());
 
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(prisma.$transaction).toHaveBeenCalledWith([
-        'session-update-promise',
-        'job-create-promise',
-      ]);
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function));
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);
     });
@@ -1046,27 +1083,41 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
     });
 
     it('accepts a valid endReason and records it on the session (K-10, FR-19)', async () => {
-      (prisma.session.findFirst as any).mockResolvedValueOnce({
+      const liveSession = {
         id: 'sess-1',
         userId: AUTH_USER.id,
         role: 'software-engineer',
         status: 'LIVE',
         startedAt: new Date(Date.now() - 60_000),
         endedAt: null,
-      });
-      (prisma.session.update as any).mockReturnValue('session-update-op');
-      (prisma.job.create as any).mockReturnValue('job-create-op');
-      (prisma.$transaction as any).mockResolvedValueOnce([
-        {
-          id: 'sess-1',
-          userId: AUTH_USER.id,
-          role: 'software-engineer',
+      };
+      (prisma.session.findFirst as any)
+        .mockResolvedValueOnce(liveSession)
+        .mockResolvedValueOnce({
+          ...liveSession,
           status: 'ENDED',
           endedAt: new Date(),
           endReason: 'technical_problem',
-        },
-        { id: 'job-1', type: 'session.ended', sessionId: 'sess-1', status: 'pending' },
-      ]);
+        });
+
+      const txUpdateMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+      const txJobCreate = vi.fn().mockResolvedValueOnce({
+        id: 'job-1',
+        type: 'session.ended',
+        sessionId: 'sess-1',
+        status: 'pending',
+      });
+      (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+        cb({
+          session: {
+            updateMany: txUpdateMany,
+            findFirst: prisma.session.findFirst,
+          },
+          job: {
+            create: txJobCreate,
+          },
+        })
+      );
 
       const res = await request(app)
         .post('/api/sessions/sess-1/end')
@@ -1076,9 +1127,9 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.endReason).toBe('technical_problem');
-      expect(prisma.session.update).toHaveBeenCalledWith(
+      expect(txUpdateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'sess-1' },
+          where: { id: 'sess-1', status: 'LIVE' },
           data: expect.objectContaining({
             status: 'ENDED',
             endedAt: expect.any(Date),
@@ -1089,27 +1140,41 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
     });
 
     it('allows candidate to decline giving an endReason and stores null (K-10, FR-19)', async () => {
-      (prisma.session.findFirst as any).mockResolvedValueOnce({
+      const liveSession = {
         id: 'sess-1',
         userId: AUTH_USER.id,
         role: 'software-engineer',
         status: 'LIVE',
         startedAt: new Date(Date.now() - 60_000),
         endedAt: null,
-      });
-      (prisma.session.update as any).mockReturnValue('session-update-op');
-      (prisma.job.create as any).mockReturnValue('job-create-op');
-      (prisma.$transaction as any).mockResolvedValueOnce([
-        {
-          id: 'sess-1',
-          userId: AUTH_USER.id,
-          role: 'software-engineer',
+      };
+      (prisma.session.findFirst as any)
+        .mockResolvedValueOnce(liveSession)
+        .mockResolvedValueOnce({
+          ...liveSession,
           status: 'ENDED',
           endedAt: new Date(),
           endReason: null,
-        },
-        { id: 'job-1', type: 'session.ended', sessionId: 'sess-1', status: 'pending' },
-      ]);
+        });
+
+      const txUpdateMany = vi.fn().mockResolvedValueOnce({ count: 1 });
+      const txJobCreate = vi.fn().mockResolvedValueOnce({
+        id: 'job-1',
+        type: 'session.ended',
+        sessionId: 'sess-1',
+        status: 'pending',
+      });
+      (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+        cb({
+          session: {
+            updateMany: txUpdateMany,
+            findFirst: prisma.session.findFirst,
+          },
+          job: {
+            create: txJobCreate,
+          },
+        })
+      );
 
       const res = await request(app)
         .post('/api/sessions/sess-1/end')
@@ -1118,9 +1183,9 @@ describe('Live Session — LS2 (create session) & LS4 (turns, end session)', () 
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(prisma.session.update).toHaveBeenCalledWith(
+      expect(txUpdateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'sess-1' },
+          where: { id: 'sess-1', status: 'LIVE' },
           data: expect.objectContaining({
             status: 'ENDED',
             endedAt: expect.any(Date),

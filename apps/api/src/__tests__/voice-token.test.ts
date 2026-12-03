@@ -174,6 +174,22 @@ describe('LS3 — POST /api/sessions/:id/voice-token', () => {
     expect(mintVoiceToken).not.toHaveBeenCalled();
   });
 
+  it('given an expired LIVE session, then the API returns 409 and mints nothing (NFR-11)', async () => {
+    (prisma.session.findFirst as any).mockResolvedValueOnce({
+      ...OWN_LIVE_SESSION,
+      status: 'LIVE',
+      startedAt: new Date(Date.now() - 25 * 60 * 1000),
+    });
+
+    const res = await request(app)
+      .post('/api/sessions/sess-1/voice-token')
+      .set('Authorization', 'Bearer valid-supabase-token');
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+    expect(mintVoiceToken).not.toHaveBeenCalled();
+  });
+
   it('given no token, then 401', async () => {
     const res = await request(app).post('/api/sessions/sess-1/voice-token');
     expect(res.status).toBe(401);
@@ -460,5 +476,27 @@ describe('LS3 — mintVoiceToken (voice provider client)', () => {
     const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/auth_tokens');
     expect(init.signal).toBeDefined();
+  });
+
+  it('sets expireTime to 20 minutes and newSessionExpireTime to 2 minutes (NFR-11)', async () => {
+    const { mintVoiceToken: realMint, VOICE_TOKEN_TTL_MINUTES } = await vi.importActual<
+      typeof import('../services/voice-provider.service')
+    >('../services/voice-provider.service');
+    expect(VOICE_TOKEN_TTL_MINUTES).toBe(20);
+
+    const fixedNow = new Date('2026-12-03T10:00:00.000Z');
+    const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedNow.getTime());
+    try {
+      const fetchFn = vi.fn(async () => new Response(JSON.stringify({ name: 'auth_tokens/ttl-20' })));
+
+      await realMint({ apiKey: 'test-key', fetchFn: fetchFn as unknown as typeof fetch });
+
+      const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+      const body = JSON.parse(init.body as string);
+      expect(body.expireTime).toBe(new Date(fixedNow.getTime() + 20 * 60 * 1000).toISOString());
+      expect(body.newSessionExpireTime).toBe(new Date(fixedNow.getTime() + 2 * 60 * 1000).toISOString());
+    } finally {
+      dateNowSpy.mockRestore();
+    }
   });
 });
