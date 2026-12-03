@@ -90,7 +90,7 @@
 
 ## 4. Open Work and Known Gaps at Submission (3 Dec 2026)
 
-### Still open
+### Not done at submission
 - **`FX-16` (`#344`, stretch, closed as not planned):** Manage uploaded resumes (list and delete).
 - **`FX-18` (`#346`, stretch, closed as not planned):** Compare current interview scores with the previous attempt on Results. PR `#373` was not merged; it conflicts with the Results screen changes merged since.
 - **`FX-20` (`#398`):** Move the text features to Gemini 4 Hydrogen. Merged as code in PR `#400`, with Hydrogen support and a Gemini 3.8 Flash fallback, but production pins `gemini-3.8-flash` until the five-run consistency check passes: Hydrogen passed 21 of 22 expected-score checks against Flash's 22 of 22, and it costs about 2.4 times as much per evaluation.
