@@ -134,7 +134,7 @@ Checked the repository for D-4 deliverables ([docs/final-sprints.md](../final-sp
 
 ## API Code Coverage Expansion (TS-2)
 
-> Measured with Vitest `v5.0.2` using `@vitest/coverage-v8@5.0.2` against `apps/api` (`origin/main` `6e19dae` / `44cadf4`).  
+> Measured with Vitest `v5.0.2` using `@vitest/coverage-v8@5.0.2` against `apps/api` (`origin/main` `6e19dae` / `44cadf4`, merged cleanly through `c2595c2`).  
 > Exclusions: `src/generated/**` and `src/__tests__/**`. Four Postgres integration test files (`24` tests gated on `TEST_DATABASE_URL`) were skipped in unit runs; Gemini AI, GitHub HTTP, PDF parsing, and Supabase Auth were mocked cleanly.
 
 ### Reproducible Coverage Commands

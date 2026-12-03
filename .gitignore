@@ -16,6 +16,11 @@ vite.config.*.timestamp-*
 coverage
 *.lcov
 
+# mutation testing
+.stryker-tmp/
+reports/
+stryker.log
+
 # logs
 logs
 *.log

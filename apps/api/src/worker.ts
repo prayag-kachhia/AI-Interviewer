@@ -1,29 +1,41 @@
 import type { Job } from './generated/prisma/client';
 import {
+  JOB_TYPES,
+  SESSION_SWEEP_INTERVAL_MS,
   processNextJob,
   enqueueDailyRetentionPurge,
+  enqueuePeriodicSessionSweep,
 } from './services/job-queue.service';
 import { handleSessionEnded } from './services/feedback.service';
 import { handleInsightsRefresh } from './services/insights.service';
-import { purgeExpiredSessions } from './services/retention.service';
+import { purgeExpiredSessions, purgeCompletedJobs } from './services/retention.service';
+import { sweepExpiredLiveSessions } from './services/session.service';
 import { handleGithubAnalyze } from './services/github.service';
 
 const IDLE_POLL_MS = 1000;
 
 export async function handleJob(job: Job): Promise<void> {
   switch (job.type) {
-    case 'session.ended':
+    case JOB_TYPES.SESSION_ENDED:
       await handleSessionEnded(job);
       break;
-    case 'insights.refresh':
-      await handleInsightsRefresh(job);
-      break;
-    case 'retention.purge': {
-      const result = await purgeExpiredSessions();
-      console.log(`[retention] purged ${result.count} expired sessions`);
+    case JOB_TYPES.SESSION_SWEEP: {
+      const result = await sweepExpiredLiveSessions();
+      console.log(`[session-sweep] ended ${result.endedCount} expired live sessions`);
       break;
     }
-    case 'github.analyze':
+    case JOB_TYPES.INSIGHTS_REFRESH:
+      await handleInsightsRefresh(job);
+      break;
+    case JOB_TYPES.RETENTION_PURGE: {
+      const sessionsResult = await purgeExpiredSessions();
+      const jobsResult = await purgeCompletedJobs();
+      console.log(
+        `[retention] purged ${sessionsResult.count} expired sessions and ${jobsResult.count} completed jobs`
+      );
+      break;
+    }
+    case JOB_TYPES.GITHUB_ANALYZE:
       await handleGithubAnalyze(job);
       break;
     default:
@@ -43,6 +55,7 @@ export async function runWorker(
 ): Promise<void> {
   console.log(`[${workerId}] waiting for jobs${jobType ? ` of type ${jobType}` : ''}`);
   let lastScheduledDate: string | undefined;
+  let lastSweepWindow: number | undefined;
   while (!signal?.aborted) {
     const now = new Date();
     const scheduledDate = now.toISOString().slice(0, 10);
@@ -53,6 +66,16 @@ export async function runWorker(
         lastScheduledDate = scheduledDate;
       } catch (error) {
         console.error(`[${workerId}] failed to enqueue daily retention purge:`, error);
+      }
+    }
+
+    const sweepWindow = Math.floor(now.getTime() / SESSION_SWEEP_INTERVAL_MS);
+    if (sweepWindow !== lastSweepWindow) {
+      try {
+        await enqueuePeriodicSessionSweep(now);
+        lastSweepWindow = sweepWindow;
+      } catch (error) {
+        console.error(`[${workerId}] failed to enqueue session sweep:`, error);
       }
     }
     try {

@@ -3,8 +3,9 @@ import { test, expect, vi, afterEach } from "vitest";
 import { axe } from "vitest-axe";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { GuidePage } from "./GuidePage";
+import { GuidePage, buildPracticePath } from "./GuidePage";
 import { getInsights, updateRoadmapProgress } from "../../lib/api";
+import { INSIGHT_TOPICS, TOPIC_PRACTICE_TARGETS } from "@interview/contracts";
 import type { ImprovementPlan } from "../../types";
 
 vi.mock("../../lib/api", () => ({
@@ -400,4 +401,50 @@ test("has no accessibility violations in empty/not-found state", async () => {
 
   await screen.findByText("No Improvement Guide Yet");
   expect(await axe(container)).toHaveNoViolations();
+});
+
+test("renders Practise this button for each weak topic and navigates to New Interview with matching role and focus (V-9)", async () => {
+  vi.mocked(getInsights).mockResolvedValue(MOCK_PLAN);
+
+  render(
+    <MemoryRouter>
+      <GuidePage />
+    </MemoryRouter>
+  );
+
+  await screen.findByText("Improvement Guide");
+
+  // MOCK_PLAN has DBMS (score 2) and OS (score 3) as weak topics; DSA (score 5) is filtered out.
+  const practiseButtons = screen.getAllByRole("button", { name: /Practise this/i });
+  expect(practiseButtons).toHaveLength(2);
+
+  const dbmsBtn = screen.getByRole("button", { name: /Practise this \(DBMS\)/i });
+  fireEvent.click(dbmsBtn);
+  expect(mockNavigate).toHaveBeenCalledWith(
+    `/new-interview?${new URLSearchParams({
+      role: TOPIC_PRACTICE_TARGETS.DBMS.roleId,
+      focus: TOPIC_PRACTICE_TARGETS.DBMS.focus,
+    }).toString()}`
+  );
+
+  const osBtn = screen.getByRole("button", { name: /Practise this \(OS\)/i });
+  fireEvent.click(osBtn);
+  expect(mockNavigate).toHaveBeenCalledWith(
+    `/new-interview?${new URLSearchParams({
+      role: TOPIC_PRACTICE_TARGETS.OS.roleId,
+      focus: TOPIC_PRACTICE_TARGETS.OS.focus,
+    }).toString()}`
+  );
+});
+
+test("buildPracticePath builds valid New Interview links for all insight topics and returns null for unknown topics", () => {
+  for (const topic of INSIGHT_TOPICS) {
+    const path = buildPracticePath(topic);
+    expect(path).not.toBeNull();
+    const url = new URL(path!, "http://localhost");
+    expect(url.pathname).toBe("/new-interview");
+    expect(url.searchParams.get("role")).toBe(TOPIC_PRACTICE_TARGETS[topic].roleId);
+    expect(url.searchParams.get("focus")).toBe(TOPIC_PRACTICE_TARGETS[topic].focus);
+  }
+  expect(buildPracticePath("Unknown")).toBeNull();
 });
