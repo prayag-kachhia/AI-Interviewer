@@ -54,7 +54,7 @@ Close the functional, security, and UI gaps surfaced in the 19 Nov / 2 Dec codeb
 ### Still Open at Submission (`3` in Milestone 6)
 
 - `FX-16` (#344, manage resumes, stretch) and `FX-18` (#346, compare with last time, stretch; PR [#373](https://github.com/prayag-kachhia/AI-Interviewer/pull/373) not merged).
-- `FX-20` (#398, Gemini 4 Hydrogen text features): PR [#400](https://github.com/prayag-kachhia/AI-Interviewer/pull/400) is built and green, but held back from the release until its five-run consistency check passes.
+- `FX-20` (#398, Gemini 4 Hydrogen text features): PR [#400](https://github.com/prayag-kachhia/AI-Interviewer/pull/400) is merged behind configuration; production pins `gemini-3.8-flash` until its five-run consistency check passes.
 - Everything else closed on 3 Dec: `TS-2`–`TS-6`, `DC-7` (demo video), `P-19` (final touch-ups) and, in Milestone 5, `D-4` (#204).
 
 ## Who Did What (from PRs & Commits Merged on 2–3 Dec 2026)
